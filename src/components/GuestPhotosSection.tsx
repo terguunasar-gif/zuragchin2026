@@ -6,19 +6,99 @@ import { useI18n } from '../lib/i18n';
 import { GuestInfo, GuestPhoto, deleteGuestPhoto, guestUrl, listGuestPhotos, uploadGuestPhoto } from '../lib/guestPhotos';
 import GuestPhotosPanel from './GuestPhotosPanel';
 
+/** Нэвтрэлт + файл сонголт + uploadGuestPhoto. Зочдын таб болон «Зураг нэмэх» товч хоёулаа үүнийг ашиглана. */
+function useGuestUploader(albumId: string, lockToken: string, info: GuestInfo, onInfo: (i: GuestInfo) => void) {
+  const { t } = useI18n();
+  const { profile } = useAuth();
+  const navigate = useNavigate();
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [error, setError] = useState('');
+  const remaining = Math.max(0, info.photo_limit - info.used);
+
+  async function onFiles(list: FileList | null): Promise<{ uploaded: number; error: string }> {
+    if (!list?.length || !profile) return { uploaded: 0, error: '' };
+    setError('');
+    const files = Array.from(list).filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
+    const take = files.slice(0, remaining);
+    let err = '';
+    if (files.length > take.length) {
+      err = t('Үлдсэн хязгаар {n} зураг тул эхний {n}-ийг оруулна.', { n: take.length });
+      setError(err);
+    }
+    if (!take.length) return { uploaded: 0, error: err };
+    setProgress({ done: 0, total: take.length });
+    let ok = 0;
+    for (const f of take) {
+      try {
+        await uploadGuestPhoto(albumId, profile.id, f, lockToken);
+        ok++;
+      } catch (e) {
+        err = e instanceof Error ? e.message : String(e);
+        setError(err);
+        if (/хязгаар|хаагдсан|хаалттай/i.test(String(e))) break;
+      }
+      setProgress({ done: ok, total: take.length });
+    }
+    setProgress(null);
+    if (fileRef.current) fileRef.current.value = '';
+    onInfo({ ...info, used: info.used + ok, can_upload: info.used + ok < info.photo_limit && info.enabled });
+    return { uploaded: ok, error: err };
+  }
+
+  function login() {
+    try { localStorage.setItem('login_next', window.location.pathname + window.location.search); } catch { /* */ }
+    navigate('/auth/login');
+  }
+
+  return { fileRef, progress, error, setError, onFiles, login, profile };
+}
+
+/**
+ * Зурагчны зураг үзэж байхад: «Зураг нэмэх».
+ * Дарвал одоо байгаа зочны оруулалт (нэвтрэлт эсвэл файл сонгох) нээгдэнэ.
+ * Хязгаар дүүрсэн бол зочдын таб руу — тэнд байгаа тайлбар харагдана.
+ */
+export function GuestAddPhotoButton({ albumId, lockToken, info, onInfo, onOpenFlow, onFinished, className = '' }: {
+  albumId: string; lockToken: string; info: GuestInfo; onInfo: (i: GuestInfo) => void;
+  onOpenFlow: () => void;
+  onFinished?: (r: { uploaded: number; error: string }) => void;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  const up = useGuestUploader(albumId, lockToken, info, onInfo);
+
+  return (
+    <div className={className}>
+      <input ref={up.fileRef} type="file" accept="image/*" multiple className="hidden"
+        onChange={async e => {
+          const r = await up.onFiles(e.target.files);
+          onFinished?.(r);
+          if (r.uploaded > 0) onOpenFlow();
+        }} />
+      <button type="button" onClick={() => {
+        if (!info.can_upload) { onOpenFlow(); return; }
+        if (!up.profile) { up.login(); return; }
+        up.fileRef.current?.click();
+      }} disabled={!!up.progress}
+        className="flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-stone-950 font-semibold text-sm px-4 py-2.5 rounded-xl">
+        {up.progress ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
+        {up.progress ? t('{a}/{b} оруулж байна…', { a: up.progress.done, b: up.progress.total }) : t('Зураг нэмэх')}
+      </button>
+      {up.error && !up.progress && <p className="text-red-400 text-xs mt-1.5">{up.error}</p>}
+    </div>
+  );
+}
+
 /** Цомгийн «Зочдын зураг» таб: зочид утсаар авсан зургаа оруулж, бүгд үнэгүй татна (зарагдахгүй) */
 export default function GuestPhotosSection({ albumId, lockToken, info, onInfo }: {
   albumId: string; lockToken: string; info: GuestInfo; onInfo: (i: GuestInfo) => void;
 }) {
   const { t } = useI18n();
-  const { profile } = useAuth();
-  const navigate = useNavigate();
   const [photos, setPhotos] = useState<GuestPhoto[] | null>(null);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [error, setError] = useState('');
   const [open, setOpen] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const fileRef = useRef<HTMLInputElement | null>(null);
+  const up = useGuestUploader(albumId, lockToken, info, onInfo);
 
   const reload = () => listGuestPhotos(albumId, lockToken).then(setPhotos);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -27,32 +107,8 @@ export default function GuestPhotosSection({ albumId, lockToken, info, onInfo }:
   const remaining = Math.max(0, info.photo_limit - info.used);
 
   async function onFiles(list: FileList | null) {
-    if (!list?.length || !profile) return;
-    setError('');
-    const files = Array.from(list).filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.name));
-    const take = files.slice(0, remaining);
-    if (files.length > take.length) setError(t('Үлдсэн хязгаар {n} зураг тул эхний {n}-ийг оруулна.', { n: take.length }));
-    setProgress({ done: 0, total: take.length });
-    let ok = 0;
-    for (const f of take) {
-      try {
-        await uploadGuestPhoto(albumId, profile.id, f, lockToken);
-        ok++;
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-        if (/хязгаар|хаагдсан|хаалттай/i.test(String(e))) break;
-      }
-      setProgress({ done: ok, total: take.length });
-    }
-    setProgress(null);
-    if (fileRef.current) fileRef.current.value = '';
-    onInfo({ ...info, used: info.used + ok, can_upload: info.used + ok < info.photo_limit && info.enabled });
+    await up.onFiles(list);
     reload();
-  }
-
-  function login() {
-    try { localStorage.setItem('login_next', window.location.pathname + window.location.search); } catch { /* */ }
-    navigate('/auth/login');
   }
 
   async function remove(p: GuestPhoto) {
@@ -63,7 +119,7 @@ export default function GuestPhotosSection({ albumId, lockToken, info, onInfo }:
       setPhotos(list => (list ?? []).filter(x => x.id !== p.id));
       onInfo({ ...info, used: Math.max(0, info.used - 1), can_upload: info.enabled && info.photo_limit > 0 });
       setOpen(null);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { up.setError(e instanceof Error ? e.message : String(e)); }
     setDeleting(false);
   }
 
@@ -92,24 +148,24 @@ export default function GuestPhotosSection({ albumId, lockToken, info, onInfo }:
           </div>
         </div>
         {info.can_upload && (
-          profile ? (
+          up.profile ? (
             <>
-              <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={e => onFiles(e.target.files)} />
-              <button onClick={() => fileRef.current?.click()} disabled={!!progress}
+              <input ref={up.fileRef} type="file" accept="image/*" multiple className="hidden" onChange={e => onFiles(e.target.files)} />
+              <button onClick={() => up.fileRef.current?.click()} disabled={!!up.progress}
                 className="flex-shrink-0 flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-stone-950 font-semibold text-sm px-4 py-2.5 rounded-xl">
-                {progress ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
-                {progress ? t('{a}/{b} оруулж байна…', { a: progress.done, b: progress.total }) : t('Зураг оруулах')}
+                {up.progress ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImagePlus className="w-4 h-4" />}
+                {up.progress ? t('{a}/{b} оруулж байна…', { a: up.progress.done, b: up.progress.total }) : t('Зураг оруулах')}
               </button>
             </>
           ) : (
-            <button onClick={login}
+            <button onClick={up.login}
               className="flex-shrink-0 flex items-center justify-center gap-2 bg-white/10 hover:bg-white/15 text-white font-semibold text-sm px-4 py-2.5 rounded-xl">
               <LogIn className="w-4 h-4" /> {t('Нэвтэрч зураг оруулах')}
             </button>
           )
         )}
       </div>
-      {error && <p className="text-red-400 text-sm mb-3">{error}</p>}
+      {up.error && <p className="text-red-400 text-sm mb-3">{up.error}</p>}
 
       {photos === null ? (
         <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 text-stone-500 animate-spin" /></div>
