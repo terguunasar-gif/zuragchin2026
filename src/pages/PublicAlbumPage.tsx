@@ -26,7 +26,7 @@ import { albumLockState, savedAlbumKey } from '../lib/albumLock';
 import { rememberAlbum } from '../lib/visitedAlbums';
 import BrandMark from '../components/BrandMark';
 import AlbumVideosGrid from '../components/AlbumVideosGrid';
-import GuestPhotosSection from '../components/GuestPhotosSection';
+import GuestPhotosSection, { GuestAddPhotoButton } from '../components/GuestPhotosSection';
 import { GuestInfo, guestPhotoInfo } from '../lib/guestPhotos';
 import { albumVideoApi, AlbumVideo, fetchAlbumVideos, fetchOwnerVideos, OwnerVideo } from '../lib/albumVideo';
 import { usePageMeta } from '../seo/head';
@@ -1065,7 +1065,8 @@ export default function PublicAlbumPage() {
           </div>
         )}
         {/* Хавтас ба харагдацын сонголт — гүйлгэхэд толгойн доор наалдаж үлдэнэ */}
-        <div className="sticky top-[65px] z-20 -mx-6 px-6 py-3 mb-3 flex items-center gap-3 bg-stone-950/95 backdrop-blur-sm border-b border-white/5">
+        <div className="sticky top-[65px] z-20 -mx-6 px-6 py-3 mb-3 bg-stone-950/95 backdrop-blur-sm border-b border-white/5">
+        <div className="flex items-center gap-3">
           <div className="flex-1 min-w-0">
         {(folderTabs.length > 1 || faceIds) && (
           <div className="flex gap-2 overflow-x-auto -mx-1 px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -1115,6 +1116,22 @@ export default function PublicAlbumPage() {
               ))}
             </div>
           )}
+        </div>
+        {guestInfo?.enabled && folderFilter !== 'guests' && folderFilter !== 'videos' && (
+          <GuestAddPhotoButton
+            className="mt-2"
+            albumId={album.id}
+            lockToken={lockTokenState}
+            info={guestInfo}
+            onInfo={setGuestInfo}
+            onOpenFlow={() => setFolderFilter('guests')}
+            onFinished={r => {
+              if (!r.error || r.uploaded === 0) return;
+              setNotice({ ok: false, text: r.error });
+              setTimeout(() => setNotice(null), 5000);
+            }}
+          />
+        )}
         </div>
         {folderFilter === 'videos' ? (
           <AlbumVideosGrid videos={videos} ownerVideos={ownerVideos} isOwner={isOwner} onRefresh={refreshVideos} />

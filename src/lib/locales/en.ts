@@ -331,6 +331,11 @@ const EN: Record<string, string> = {
   "Худалдаж авсан зургаа хаанаас татах вэ?": "Where do I download photos I bought?",
   "Зурагчин болж цомог үүсгэх вэ?": "How do I become a photographer and create an album?",
   'Татах, угаалгах захиалга өгөхдөө зураг дээр дарна уу.': 'Tap a photo to download or order a print.',
+  'Зураг нэмэх': 'Add photo',
+  'Зураг оруулах': 'Upload photos',
+  'Нэвтэрч зураг оруулах': 'Sign in to upload',
+  '{a}/{b} оруулж байна…': 'Uploading {a}/{b}…',
+  'Үлдсэн хязгаар {n} зураг тул эхний {n}-ийг оруулна.': 'Only {n} photos left, so the first {n} will be uploaded.',
 };
 
 export default EN;
