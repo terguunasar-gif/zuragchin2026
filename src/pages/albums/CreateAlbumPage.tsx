@@ -15,7 +15,7 @@ import { externalizeWatermarkValue, prepareLogo } from '../../lib/albumLogo';
 import BrandMark from '../../components/BrandMark';
 import PrintDeadlineField from '../../components/PrintDeadlineField';
 import { dateInputToDeadlineIso, deadlineDateInput, defaultPrintDeadlineIso } from '../../lib/printDeadline';
-import { isMissingColumnError } from '../../lib/albumLink';
+import { insertAlbum } from '../../lib/createAlbum';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type WatermarkType = 'text' | 'image' | 'tiled-text';
@@ -285,14 +285,7 @@ export default function CreateAlbumPage() {
         is_free: isFree, owner_commission: ownerCommission, organizer_percent: ownerCommission * 100, photographer_percent: photographerPercent,
         revenue_model: revenueModel, share_link: shareLink, qr_code_url: shareUrl, contact_info: contactInfo,
       };
-      let { error } = await supabase.from('albums').insert(row);
-      if (error && isMissingColumnError(error)) {
-        const without = { ...row };
-        delete without.print_deadline;
-        ({ error } = await supabase.from('albums').insert(without));
-      }
-      if (error) throw error;
-      if (photographers.length > 0) await supabase.from('album_photographers').insert(photographers.map(p => ({ album_id: albumId, photographer_id: p.user_id, status: 'approved' })));
+      await insertAlbum(row, photographers.map(p => p.user_id));
       setSuccessData({ albumId, shareLink: shareUrl });
     } catch (err: unknown) {
       setErrors({ name: err instanceof Error ? err.message : JSON.stringify(err) });

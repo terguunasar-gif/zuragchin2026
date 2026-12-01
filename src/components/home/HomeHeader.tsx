@@ -247,6 +247,13 @@ function MyAlbumsBar() {
     <div className="border-t border-white/5 bg-stone-950/95">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-end gap-2">
         <HomeQrButton />
+        <button
+          type="button"
+          onClick={() => navigate('/wizard')}
+          className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm px-3 py-1.5 rounded-xl flex-shrink-0"
+        >
+          Цомог үүсгэх
+        </button>
         {history.length > 0 && (
           <button
             onClick={() => navigate('/my-purchases')}
