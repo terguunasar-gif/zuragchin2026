@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, ReactNode } from 'react';
 import { Session, User } from '@supabase/supabase-js';
 import { supabase, UserProfile } from '../lib/supabase';
+import { ensureGoogleProfile } from '../lib/ensureProfile';
 
 interface AuthContextValue {
   session: Session | null;
@@ -32,6 +33,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function loadProfile(userId: string) {
+    const { data: { session: current } } = await supabase.auth.getSession();
+    if (current?.user?.id === userId) await ensureGoogleProfile(current.user);
     const { data } = await supabase
       .from('profiles')
       .select('*')

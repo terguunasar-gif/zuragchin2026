@@ -1,14 +1,18 @@
 import { useState, FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Mail, Lock, User, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useI18n } from '../../lib/i18n';
 import { LanguageSwitcher } from '../../components/LanguagePicker';
 import BrandMark from '../../components/BrandMark';
+import { AuthOrDivider, GoogleContinueButton } from '../../components/GoogleContinue';
+import { startGoogleSignIn } from '../../lib/ensureProfile';
 
 export default function RegisterPage() {
   const { t } = useI18n();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = params.get('next');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -16,6 +20,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
 
@@ -125,6 +130,21 @@ export default function RegisterPage() {
               <p className="text-red-400 text-sm">{error}</p>
             </div>
           )}
+
+          <GoogleContinueButton
+            loading={oauthLoading}
+            disabled={loading || success}
+            onClick={async () => {
+              setOauthLoading(true);
+              setError('');
+              const message = await startGoogleSignIn(next);
+              if (message) {
+                setError(t(message));
+                setOauthLoading(false);
+              }
+            }}
+          />
+          <AuthOrDivider />
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
@@ -240,7 +260,7 @@ export default function RegisterPage() {
 
           <p className="text-stone-500 text-center mt-6 text-sm">
             {t('Бүртгэлтэй юу?')}{' '}
-            <Link to="/auth/login" className="text-amber-400 hover:text-amber-300 font-medium transition-colors">
+            <Link to={next ? `/auth/login?next=${encodeURIComponent(next)}` : '/auth/login'} className="text-amber-400 hover:text-amber-300 font-medium transition-colors">
               {t('Нэвтрэх')}
             </Link>
           </p>

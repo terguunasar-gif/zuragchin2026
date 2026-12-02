@@ -13,6 +13,7 @@ import WizardDraftResume from './components/WizardDraftResume';
 const AlbumKioskPage = lazy(() => import('./pages/AlbumKioskPage'));
 const AlbumCodePage = lazy(() => import('./pages/AlbumCodePage'));
 const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const AuthCallbackPage = lazy(() => import('./pages/auth/AuthCallbackPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'));
@@ -80,6 +81,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/wizard" element={<AlbumWizardPage />} />
           <Route path="/auth/login" element={<LoginPage />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/auth/register" element={<RegisterPage />} />
           <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
