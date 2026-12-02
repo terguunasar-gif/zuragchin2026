@@ -8,6 +8,7 @@ import RouteSeo from './components/RouteSeo';
 import InAppBrowserBanner from './components/InAppBrowserBanner';
 import UpdateBanner from './components/UpdateBanner';
 import AutoPrintRunner from './components/AutoPrintRunner';
+import WizardDraftResume from './components/WizardDraftResume';
 
 const AlbumKioskPage = lazy(() => import('./pages/AlbumKioskPage'));
 const AlbumCodePage = lazy(() => import('./pages/AlbumCodePage'));
@@ -27,6 +28,7 @@ const ReceiptPage = lazy(() => import('./pages/ReceiptPage'));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const EventListingsPage = lazy(() => import('./pages/EventListingsPage'));
 const HomePage = lazy(() => import('./pages/HomePage'));
+const AlbumWizardPage = lazy(() => import('./pages/AlbumWizardPage'));
 const PhotographersPage = lazy(() => import('./pages/PhotographersPage'));
 const PhotographerDetailPage = lazy(() => import('./pages/PhotographerDetailPage'));
 const BoothPage = lazy(() => import('./pages/booth/BoothPage'));
@@ -72,9 +74,11 @@ export default function App() {
         <InAppBrowserBanner />
         <UpdateBanner />
         <AutoPrintRunner />
+        <WizardDraftResume />
         <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/wizard" element={<AlbumWizardPage />} />
           <Route path="/auth/login" element={<LoginPage />} />
           <Route path="/auth/register" element={<RegisterPage />} />
           <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
