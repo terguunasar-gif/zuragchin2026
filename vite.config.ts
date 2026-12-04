@@ -1,4 +1,19 @@
 import { defineConfig, type Plugin } from 'vite';
+import { injectMetaPixel, resolveMetaPixelId } from './src/lib/metaPixel.ts';
+
+/** Meta Pixel base code in every document head (prerender copies index.html). */
+function metaPixel(): Plugin {
+  let pixelId = resolveMetaPixelId(undefined);
+  return {
+    name: 'meta-pixel',
+    configResolved(config) {
+      pixelId = resolveMetaPixelId(config.env.VITE_META_PIXEL_ID);
+    },
+    transformIndexHtml(html) {
+      return injectMetaPixel(html, pixelId);
+    },
+  };
+}
 
 /** Supabase руу холболтыг JS ачаалж байх хооронд урьдчилан нээнэ (VITE_SUPABASE_URL байхгүй бол алгасна) */
 function supabasePreconnect(): Plugin {
@@ -24,6 +39,7 @@ import { isSensitivePrecacheUrl } from './src/pwa/sensitivePaths.ts';
 export default defineConfig({
   plugins: [
     react(),
+    metaPixel(),
     supabasePreconnect(),
     VitePWA({
       registerType: 'autoUpdate',
