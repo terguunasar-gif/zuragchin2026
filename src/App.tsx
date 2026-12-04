@@ -5,6 +5,7 @@ import { I18nProvider } from './lib/i18n';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
 import RouteSeo from './components/RouteSeo';
+import MetaPixel from './components/MetaPixel';
 import InAppBrowserBanner from './components/InAppBrowserBanner';
 import UpdateBanner from './components/UpdateBanner';
 import AutoPrintRunner from './components/AutoPrintRunner';
@@ -72,6 +73,7 @@ export default function App() {
       <AuthProvider>
       <I18nProvider>
         <RouteSeo />
+        <MetaPixel />
         <InAppBrowserBanner />
         <UpdateBanner />
         <AutoPrintRunner />
