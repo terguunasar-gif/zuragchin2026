@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { downloadExpired, dropGuideCartPhoto, emptyGuide, groupOwned, guideBrowseBotMessage, guidePaySummary, hideEmptyAlbumBrowseNotice, mergeOwned, normalizeMnPhone, prepareGuideEntry, readGuideInvoice, rememberPurchase, returningWelcome, ruleReply } from '../src/lib/albumGuide.ts';
+import { downloadExpired, dropGuideCartPhoto, emptyGuide, groupOwned, guideBrowseBotMessage, guideFreeDownloadCount, guideFreeDownloadLabel, guidePaySummary, hideEmptyAlbumBrowseNotice, mergeOwned, normalizeMnPhone, prepareGuideEntry, readGuideInvoice, rememberPurchase, returningWelcome, ruleReply, uniqueDownloadName } from '../src/lib/albumGuide.ts';
 import { canShareFiles } from '../src/lib/browserEnv.ts';
 
 assert.equal(normalizeMnPhone('99112233'), '99112233');
@@ -40,6 +40,24 @@ assert.equal(
   guidePaySummary('Бат', 3, 2, 1, '₮4,000'),
   'Бат, та 3 зураг сонгосон байна (татах 2, угаалгах 1). Нийт ₮4,000 төлнө.',
 );
+
+// Үнэгүй хуваалцах: «Түр хадгалах»-аас бусад 0₮ зураг анхнаасаа таталт. Худалдах цомог өөрчлөгдөхгүй.
+const twoFree = [
+  { download: true, price: 0 },
+  { download: false, price: 0 },
+  { download: true, price: 0 },
+];
+assert.equal(guideFreeDownloadCount(true, 0, twoFree), 2);
+assert.equal(guideFreeDownloadLabel(2), 'Зургуудаа татах (2) — үнэгүй');
+assert.equal(guideFreeDownloadCount(true, 0, [{ download: false, price: 0 }]), 0);
+assert.equal(guideFreeDownloadCount(true, 1500, [{ download: true, price: 0 }]), 0);
+assert.equal(guideFreeDownloadCount(true, 3000, [{ download: true, price: 3000 }]), 0);
+assert.equal(guideFreeDownloadCount(false, 4000, [{ download: true, price: 2000 }, { download: true, price: 2000 }]), 0);
+assert.equal(guideFreeDownloadCount(false, 0, [{ download: true, price: 0 }]), 0);
+const used = new Set<string>();
+assert.equal(uniqueDownloadName('DSC05107.JPG', used), 'DSC05107.JPG');
+assert.equal(uniqueDownloadName('DSC05107.JPG', used), 'DSC05107-2.JPG');
+assert.equal(uniqueDownloadName('DSC05118.JPG', used), 'DSC05118.JPG');
 assert.equal(readGuideInvoice(null), null);
 assert.equal(readGuideInvoice({ invoiceId: 'inv', qrImage: 'aa', grossTotal: 1000, urls: [{ name: 'QPay', link: 'qpaywallet://x' }, { name: 1 }] })?.urls.length, 1);
 
