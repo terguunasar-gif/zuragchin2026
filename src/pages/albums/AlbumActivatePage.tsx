@@ -3,10 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Gift, Image as ImageIcon, Loader2, Lock, Sparkles } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { FreePackage, fmtMNT, loadFreePackages } from '../../lib/freePackages';
+import { activateFreeTrial, createPackageInvoice, packageInvoicePaid } from '../../lib/packageInvoice';
 import BankLinks, { BankLink } from '../../components/BankLinks';
-
-const QPAY_FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/qpay`;
-const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 interface AlbumInfo {
   id: string; name: string; title?: string; is_free: boolean;
@@ -46,31 +44,28 @@ export default function AlbumActivatePage() {
   }
 
   async function activateTrial() {
+    if (!albumId) return;
     setBusy('trial'); setError('');
-    const { error: err } = await supabase.rpc('activate_free_trial', { p_album_id: albumId });
-    setBusy(null);
-    if (err) { setError(err.message); return; }
-    setDone(true);
-    load();
+    try {
+      await activateFreeTrial(albumId);
+      setDone(true);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Алдаа гарлаа');
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function buy(p: FreePackage) {
+    if (!albumId) return;
     setBusy(p.code); setError(''); setSelected(p);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const res = await fetch(`${QPAY_FN_URL}/package-invoice`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}`, apikey: ANON_KEY },
-        body: JSON.stringify({ albumId, packageCode: p.code }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.invoiceId) throw new Error(data.error || 'QPay');
+      const data = await createPackageInvoice(albumId, p.code);
       setInvoice(data);
       timer.current = window.setInterval(async () => {
         try {
-          const r = await fetch(`${QPAY_FN_URL}/check-package/${data.invoiceId}`, { headers: { Authorization: `Bearer ${ANON_KEY}`, apikey: ANON_KEY } });
-          const c = await r.json();
-          if (c.isPaid) {
+          if (await packageInvoicePaid(data.invoiceId)) {
             if (timer.current) window.clearInterval(timer.current);
             setInvoice(null); setDone(true); load();
           }
