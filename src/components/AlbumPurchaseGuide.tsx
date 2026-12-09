@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Link } from 'react-router-dom';
 import { Bookmark, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Images, Loader2, MessageCircle, QrCode, ScanLine, Search, Send, X } from 'lucide-react';
 import type { AlbumData, PhotoData } from '../pages/PublicAlbumPage';
-import { activationAlive, chunkList, isAndroid, saveFilesToGallery, socialInAppName } from '../lib/browserEnv';
+import { activationAlive, chunkList, isAndroid, isDesktopDownload, saveDesktopFiles, saveFilesToGallery, socialInAppName } from '../lib/browserEnv';
 import { supabase } from '../lib/supabase';
 import BankLinks, { type BankLink } from './BankLinks';
 import {
@@ -86,15 +86,24 @@ export default function AlbumPurchaseGuide({
   type SaveBatch = { files: File[]; onSaved: () => void };
   const [saveQueue, setSaveQueue] = useState<SaveBatch[]>([]);
   const [queueNote, setQueueNote] = useState('');
-  /** Бэлдсэн зургуудыг хадгална: идэвх хэвээр, нэг багц бол шууд; эс бөгөөс товчоор */
+  /** Бэлдсэн зургуудыг хадгална: компьютерт шууд файл/ZIP, утаснаа хуваалцах цонх эсвэл ногоон товч */
   async function saveOrQueue(batches: SaveBatch[], doneMsg: (how: 'shared' | 'downloaded', n: number) => string): Promise<string> {
+    const files = batches.flatMap(b => b.files);
+    if (isDesktopDownload()) {
+      if (!files.length) return '';
+      const savedAs = await saveDesktopFiles(files, album.name);
+      for (const b of batches) b.onSaved();
+      return savedAs.toLowerCase().endsWith('.zip')
+        ? `${savedAs} татагдлаа. Downloads хавтсаас харна уу.`
+        : doneMsg('downloaded', files.length);
+    }
     if (batches.length === 1 && activationAlive()) {
       const how = await saveFilesToGallery(batches[0].files);
       if (how === 'cancelled') return 'Хадгалаагүй. Дахин дарна уу.';
       if (how !== 'blocked') { batches[0].onSaved(); return doneMsg(how, batches[0].files.length); }
     }
     setSaveQueue(batches);
-    const n = batches.reduce((k, b) => k + b.files.length, 0);
+    const n = files.length;
     setQueueNote(`${n} зураг бэлэн боллоо. Доорх ногоон товч(ууд)-ыг дарж хадгална уу.`);
     return '';
   }
@@ -113,7 +122,7 @@ export default function AlbumPurchaseGuide({
         : 'Бүх зураг татагдлаа. Утасны Галерей эсвэл Downloads хавтсаас харна уу.'));
   }
   function queueButtons() {
-    if (!saveQueue.length && !queueNote) return null;
+    if (isDesktopDownload() || (!saveQueue.length && !queueNote)) return null;
     return (
       <div className="space-y-2">
         {saveQueue.map((b, k) => (
