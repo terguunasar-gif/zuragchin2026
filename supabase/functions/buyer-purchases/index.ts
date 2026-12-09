@@ -289,6 +289,7 @@ async function catalogOrdersForEmail(db: Db, email: string): Promise<(RecoveredO
   const { data, error } = await db.from("ai_catalog_orders")
     .select("id, access_key, qpay_invoice_id, amount_mnt, paid_at, template_id")
     .eq("status", "paid")
+    .neq("hd_path", "")
     .eq("buyer_email", email)
     .order("paid_at", { ascending: false })
     .limit(100);

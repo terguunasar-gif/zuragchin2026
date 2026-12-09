@@ -1,5 +1,4 @@
-// AI каталогийн селфи: жишээ үүсгэх, QPay, HD татах.
-// HD холбоос зөвхөн төлсний дараах хариунд ирнэ.
+// AI каталогийн селфи: эхлээд QPay, дараа нь HD. Үнэгүй жишээ байхгүй.
 import { supabase } from './supabase';
 import type { BankLink } from '../components/BankLinks';
 import { addPurchaseHistory } from './purchaseHistory';
@@ -17,19 +16,25 @@ export interface CatalogPreview {
   amount: number;
   templateId: string;
   templateName: string;
-  preview?: string;
+  hasHd?: boolean;
+  attemptsLeft?: number;
   expiresAt?: string;
   qrImage?: string;
   qrText?: string;
   urls?: BankLink[];
   invoiceId?: string;
   error?: string;
+  found?: boolean;
+  alreadyDone?: boolean;
 }
 
 export interface CatalogInvoice {
   status: string;
   amount: number;
   invoiceId: string;
+  orderId?: string;
+  key?: string;
+  hasHd?: boolean;
   qrImage: string;
   qrText: string;
   urls: BankLink[];
@@ -71,8 +76,8 @@ export function recallCatalogLast(templateId: string): string {
   }
 }
 
-export function catalogLoginPath(templateId: string, orderId: string): string {
-  const next = `/ai-booth?t=${encodeURIComponent(templateId)}&order=${encodeURIComponent(orderId)}`;
+export function catalogLoginPath(templateId: string): string {
+  const next = `/ai-booth?t=${encodeURIComponent(templateId)}`;
   return `/auth/login?next=${encodeURIComponent(next)}`;
 }
 
@@ -112,16 +117,20 @@ async function call<T>(path: string, body: unknown): Promise<T> {
   return data as T;
 }
 
-export function createCatalogPreview(templateId: string, image: string): Promise<CatalogPreview> {
-  return call<CatalogPreview>('/catalog/preview', { templateId, image });
+export function openCatalogOrder(templateId: string): Promise<CatalogPreview> {
+  return call<CatalogPreview>('/catalog/open', { templateId });
 }
 
-export function fetchCatalogStatus(orderId: string, key: string, includePreview = true): Promise<CatalogPreview> {
-  return call<CatalogPreview>('/catalog/status', { orderId, key, includePreview });
+export function fetchCatalogStatus(orderId: string, key: string): Promise<CatalogPreview> {
+  return call<CatalogPreview>('/catalog/status', { orderId, key });
 }
 
-export function createCatalogInvoice(orderId: string, key: string): Promise<CatalogInvoice> {
-  return call<CatalogInvoice>('/catalog/invoice', { orderId, key, licenseAccepted: true });
+export function createCatalogInvoice(templateId: string, another = false): Promise<CatalogInvoice & CatalogPreview> {
+  return call<CatalogInvoice & CatalogPreview>('/catalog/invoice', { templateId, licenseAccepted: true, another });
+}
+
+export function generateCatalogImage(orderId: string, templateId: string, image: string): Promise<CatalogPreview> {
+  return call<CatalogPreview>('/catalog/generate', { orderId, templateId, image });
 }
 
 export async function downloadCatalogHd(orderId: string, key: string): Promise<{ blob: Blob; filename: string }> {
