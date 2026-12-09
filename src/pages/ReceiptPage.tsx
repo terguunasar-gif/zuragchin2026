@@ -7,7 +7,7 @@ import { publicDb, withTimeout } from '../lib/supabase';
 import { addPurchaseHistory } from '../lib/purchaseHistory';
 import { useI18n } from '../lib/i18n';
 import { LanguageSwitcher } from '../components/LanguagePicker';
-import { activationAlive, chunkList, inAppBrowserName, isIOS, saveFilesToGallery, saveImageToDevice } from '../lib/browserEnv';
+import { activationAlive, chunkList, inAppBrowserName, isDesktopDownload, isIOS, saveDesktopFiles, saveFilesToGallery, saveImageToDevice } from '../lib/browserEnv';
 import { applyBrandToPurchase } from '../lib/watermark';
 import { applyBaseEdit, hasEdit, PhotoAdjust, PrintCrop, preparePrintBlob } from '../lib/photoAdjust';
 import PrintEditor from '../components/PrintEditor';
@@ -107,6 +107,7 @@ export default function ReceiptPage() {
   const [signedUrls, setSignedUrls]   = useState<SignedUrlItem[]>([]);
   const [photographers, setPhotographers] = useState<Record<string, PhotographerContact>>({});
   const [albumShareLink, setAlbumShareLink] = useState('');
+  const [albumDownloadName, setAlbumDownloadName] = useState('');
   // Зурагчны профайлд холбоо барих мэдээлэл байхгүй үед цомгийн (зохион байгуулагчийн) мэдээллийг харуулна.
   const [albumContact, setAlbumContact] = useState<PhotographerContact | null>(null);
   const [downloading, setDownloading] = useState<Record<string, boolean>>({});
@@ -155,6 +156,7 @@ export default function ReceiptPage() {
           setAlbumExpiresAt(albumData?.expires_at ?? null);
         }
         setAlbumShareLink(albumData?.share_link ?? '');
+        setAlbumDownloadName(albumData?.title || albumData?.name || '');
         const ac = (albumData as any)?.contact_info;
         if (ac && typeof ac === 'object' && Object.values(ac).some(v => !!v)) {
           setAlbumContact({ name: (albumData as any)?.title || (albumData as any)?.name || t('Зохион байгуулагч'), contact_info: ac });
@@ -314,6 +316,14 @@ export default function ReceiptPage() {
     const order = new Map(list.map((p, k) => [p.id, k]));
     saved.sort((x, y) => (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0));
     const failNote = failed ? ' ' + t('{n} зураг татагдсангүй — тус тусад нь дахин оролдоно уу.', { n: failed }) : '';
+    if (isDesktopDownload()) {
+      const savedAs = await saveDesktopFiles(saved.map(s => s.file), albumDownloadName);
+      noteDownloaded(saved.map(s => s.id));
+      setBulkMsg((savedAs.toLowerCase().endsWith('.zip')
+        ? t('{name} татагдлаа. Downloads хавтсаас харна уу.', { name: savedAs })
+        : t('{n} зураг татагдлаа. «Downloads / Татсан файлууд» хавтсаас харна уу.', { n: saved.length })) + failNote);
+      return;
+    }
     const chunks = chunkList(saved);
     // Бэлдэхэд удсан бол товч дарсны идэвх алдагдана — тэр үед хөтөч хадгалахыг хаадаг тул
     // багц бүрийг тусдаа товчоор хадгалуулна.
@@ -587,7 +597,7 @@ export default function ReceiptPage() {
                         : t('Сонгосон {n} зургийг татах', { n: chosen.length })}
                   </button>
                 )}
-                {ready.map((chunk, k) => (
+                {!isDesktopDownload() && ready.map((chunk, k) => (
                   <button key={k} onClick={() => saveChunk(k)}
                     className="w-full flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-bold py-3.5 rounded-xl">
                     <Download className="w-5 h-5" />
@@ -818,7 +828,7 @@ export default function ReceiptPage() {
                 {t('Хадгалагдахгүй бол дээд талын ••• → «Chrome / Safari-д нээх»-ээр нээгээд дахин «Татах» дарна уу.')}
               </p>
             )}
-            {typeof navigator !== 'undefined' && 'share' in navigator && !inAppBrowserName() && (
+            {!isDesktopDownload() && typeof navigator !== 'undefined' && 'share' in navigator && !inAppBrowserName() && (
               <button onClick={async () => {
                 try {
                   const blob = await (await fetch(viewer.url)).blob();

@@ -96,6 +96,84 @@ export async function copyText(text: string): Promise<boolean> {
 
 export type SaveResult = 'shared' | 'downloaded' | 'manual' | 'cancelled';
 
+/**
+ * Компьютер: мэдрэгчгүй, эсвэл iOS/Android биш.
+ * Утас (мэдрэгчтэй iPhone/Android) хуваалцах цонх / дараалсан таталт хэвээр.
+ */
+export function wantsDirectDownload(input: { ios: boolean; android: boolean; touch: boolean }): boolean {
+  return !input.touch || (!input.ios && !input.android);
+}
+
+export function isDesktopDownload(): boolean {
+  const touch = typeof navigator !== 'undefined' && (
+    (navigator.maxTouchPoints || 0) > 0
+    || (typeof window !== 'undefined' && 'ontouchstart' in window)
+  );
+  return wantsDirectDownload({ ios: isIOS, android: isAndroid, touch });
+}
+
+/** «Zuragchin-<цомог>.zip» — Windows-ийн хориотой тэмдэггүй. */
+export function desktopZipName(albumName: string): string {
+  const clean = (albumName || 'album').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim() || 'album';
+  return `Zuragchin-${clean}.zip`;
+}
+
+function uniqueZipEntry(name: string, used: Set<string>): string {
+  const clean = name.replace(/[\\/]/g, '_').trim() || 'zurag.jpg';
+  if (!used.has(clean)) {
+    used.add(clean);
+    return clean;
+  }
+  const dot = clean.lastIndexOf('.');
+  const stem = dot > 0 ? clean.slice(0, dot) : clean;
+  const ext = dot > 0 ? clean.slice(dot) : '';
+  let i = 2;
+  let next = `${stem}-${i}${ext}`;
+  while (used.has(next)) {
+    i += 1;
+    next = `${stem}-${i}${ext}`;
+  }
+  used.add(next);
+  return next;
+}
+
+/** JPEG аль хэдийн шахагдсан тул ZIP дотор дахин шахахгүй. */
+export async function zipFiles(files: File[]): Promise<Blob> {
+  const { zipSync } = await import('fflate');
+  const entries: Record<string, Uint8Array> = {};
+  const used = new Set<string>();
+  for (const file of files) {
+    entries[uniqueZipEntry(file.name, used)] = new Uint8Array(await file.arrayBuffer());
+  }
+  const zipped = zipSync(entries, { level: 0 });
+  return new Blob([zipped], { type: 'application/zip' });
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string) {
+  const href = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 120000);
+}
+
+/**
+ * Компьютер: нэг файл бол өөрөө нь, хэд хэд бол нэг ZIP. navigator.share дуудахгүй.
+ * Буцаах утга нь татсан файлын нэр.
+ */
+export async function saveDesktopFiles(files: File[], albumName: string): Promise<string> {
+  if (files.length === 1) {
+    triggerBlobDownload(files[0], files[0].name);
+    return files[0].name;
+  }
+  const name = desktopZipName(albumName);
+  triggerBlobDownload(await zipFiles(files), name);
+  return name;
+}
+
 /** Хөтөч галерей рүү чимээгүй бичиж чадахгүй. Файлаар хуваалцах боломжтой бол нэг цонхоор хадгална. */
 export function canShareFiles(files: File[]): boolean {
   if (!files.length || typeof navigator === 'undefined' || !('share' in navigator)) return false;
@@ -129,9 +207,8 @@ export function activationAlive(): boolean {
  */
 export async function saveFilesToGallery(files: File[]): Promise<'shared' | 'downloaded' | 'cancelled' | 'blocked'> {
   if (!files.length) return 'downloaded';
-  // Android-ийн хуваалцах цонхонд «Галерейд хадгалах» байдаггүй (Gmail, Messenger л гарна) —
-  // тиймээс Android дээр шууд татна (Downloads → Галерейд харагдана). Хуваалцах цонх зөвхөн iPhone-д.
-  if (!isAndroid && canShareFiles(files)) {
+  // Хуваалцах цонх зөвхөн iPhone. Android дараалан татна. Компьютер (Windows Share гэх мэт) энд орохгүй.
+  if (isIOS && canShareFiles(files)) {
     try {
       await navigator.share({ files });
       return 'shared';
@@ -176,7 +253,7 @@ export async function saveImageToDevice(
   try {
     const file = new File([blob], name, { type: blob.type || 'image/jpeg' });
     const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
-    if (!isAndroid && nav.canShare?.({ files: [file] })) {
+    if (isIOS && nav.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file] });
       return { result: 'shared', blobUrl };
     }

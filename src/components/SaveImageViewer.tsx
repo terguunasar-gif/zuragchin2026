@@ -1,6 +1,6 @@
 import { Share2, X } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import { inAppBrowserName, isIOS } from '../lib/browserEnv';
+import { inAppBrowserName, isDesktopDownload, isIOS } from '../lib/browserEnv';
 
 /** Зургийг томоор харуулж, утсанд хэрхэн хадгалахыг заана (апп доторх хөтөч, Android Downloads) */
 export default function SaveImageViewer({ url, name, hint, onClose }: {
@@ -31,7 +31,7 @@ export default function SaveImageViewer({ url, name, hint, onClose }: {
             {t('Хадгалагдахгүй бол дээд талын ••• → «Chrome / Safari-д нээх»-ээр нээгээд дахин «Татах» дарна уу.')}
           </p>
         )}
-        {typeof navigator !== 'undefined' && 'share' in navigator && !inAppBrowserName() && (
+        {!isDesktopDownload() && typeof navigator !== 'undefined' && 'share' in navigator && !inAppBrowserName() && (
           <button onClick={async () => {
             try {
               const blob = await (await fetch(url)).blob();

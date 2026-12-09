@@ -341,6 +341,7 @@ const EN: Record<string, string> = {
   'Нэвтэрч зураг оруулах': 'Sign in to upload',
   '{a}/{b} оруулж байна…': 'Uploading {a}/{b}…',
   'Үлдсэн хязгаар {n} зураг тул эхний {n}-ийг оруулна.': 'Only {n} photos left, so the first {n} will be uploaded.',
+  '{name} татагдлаа. Downloads хавтсаас харна уу.': '{name} downloaded. Find it in your Downloads folder.',
 };
 
 export default EN;
