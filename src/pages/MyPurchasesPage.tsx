@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Download, Loader2, Printer, Receipt } from 'lucide-react';
 import { listPurchaseHistory, listPendingInvoices, setPendingInvoice, syncPurchaseHistoryFromGuides, type PurchaseHistoryEntry } from '../lib/purchaseHistory';
+import { catalogOrderIdFromAlbum, isCatalogAlbum } from '../lib/aiCatalog';
 import { cachedUndownloaded, undownloadedByInvoice } from '../lib/receiptDownloads';
 import RecoverPurchases from '../components/RecoverPurchases';
 
@@ -96,7 +97,9 @@ export default function MyPurchasesPage() {
           sorted.map(it => (
             <button
               key={it.invoiceId}
-              onClick={() => navigate(`/receipt/${it.invoiceId}`)}
+              onClick={() => navigate(isCatalogAlbum(it.albumId)
+                ? (it.albumLink.startsWith('/') ? it.albumLink : `/ai-booth?order=${catalogOrderIdFromAlbum(it.albumId)}`)
+                : `/receipt/${it.invoiceId}`)}
               className="w-full text-left bg-stone-900 hover:bg-stone-800 border border-white/10 rounded-2xl p-4 flex items-center gap-4 transition-colors"
             >
               <div className="w-11 h-11 bg-emerald-500/15 text-emerald-400 rounded-xl flex items-center justify-center flex-shrink-0">

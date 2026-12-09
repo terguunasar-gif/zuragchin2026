@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Sparkles, Wand2, X, Phone, MessageCircle, QrCode, Users, ShieldCheck, Palette, ChevronLeft, ChevronRight } from 'lucide-react';
 import BrandMark from '../components/BrandMark';
+import AiTemplateStudio from '../components/AiTemplateStudio';
 import { AiTemplatePublic, AI_CATEGORY_GRADIENT, AI_CATEGORY_LABELS, AI_BOOTH_PRICE, fetchAiTemplates } from '../lib/aiTemplates';
+import { fetchCatalogStatus, recallCatalogKey } from '../lib/aiCatalog';
 import { useSiteContact, normalizeUrl } from '../lib/siteContact';
 
 /** facebook.com/<нэр> → m.me/<нэр> (Messenger-ээр шууд бичих). Тодорхойгүй бол хуудасны линк. */
@@ -21,12 +23,23 @@ export default function AiBoothGalleryPage() {
   const [loading, setLoading] = useState(true);
   const [cat, setCat] = useState<string>('all');
   const [viewIdx, setViewIdx] = useState<number | null>(null);
+  const [navLocked, setNavLocked] = useState(false);
+  const [resume, setResume] = useState<{ orderId: string; templateId: string } | null>(null);
 
   useEffect(() => {
-    fetchAiTemplates().then(t => {
-      setTemplates(t); setLoading(false);
-      // Цомгийн хуудаснаас сонгож ирсэн загварыг шууд томоор нээнэ
-      const want = new URLSearchParams(window.location.search).get('t');
+    const params = new URLSearchParams(window.location.search);
+    const order = params.get('order') || '';
+    fetchAiTemplates().then(async (t) => {
+      setTemplates(t);
+      setLoading(false);
+      let want = params.get('t') || '';
+      if (order) {
+        try {
+          const st = await fetchCatalogStatus(order, recallCatalogKey(order), false);
+          setResume({ orderId: order, templateId: st.templateId });
+          want = want || st.templateId;
+        } catch { /* селфийн урсгал цонхондоо алдааг харуулна */ }
+      }
       const i = want ? t.findIndex(x => x.id === want || x.slug === want) : -1;
       if (i >= 0) setViewIdx(i);
     });
@@ -49,12 +62,13 @@ export default function AiBoothGalleryPage() {
     if (viewIdx === null) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setViewIdx(null);
+      if (navLocked) return;
       if (e.key === 'ArrowRight') setViewIdx(i => (i === null ? i : (i + 1) % shown.length));
       if (e.key === 'ArrowLeft') setViewIdx(i => (i === null ? i : (i - 1 + shown.length) % shown.length));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [viewIdx, shown.length]);
+  }, [viewIdx, shown.length, navLocked]);
 
   const phoneHref = contact.contact_phone ? 'tel:' + contact.contact_phone.replace(/[^\d+]/g, '') : '';
   const msgHref = messengerUrl(contact.social_facebook);
@@ -184,9 +198,9 @@ export default function AiBoothGalleryPage() {
 
       {/* Томоор харах */}
       {viewing && viewIdx !== null && (
-        <div className="fixed inset-0 z-50 bg-stone-950/95 flex items-center justify-center p-4" onClick={() => setViewIdx(null)}>
-          <button className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white" onClick={() => setViewIdx(null)}><X className="w-5 h-5" /></button>
-          {shown.length > 1 && (
+        <div className="fixed inset-0 z-50 bg-stone-950 flex items-center justify-center p-4" onClick={() => { setNavLocked(false); setViewIdx(null); }}>
+          <button className="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-white/10 flex items-center justify-center text-white" onClick={() => { setNavLocked(false); setViewIdx(null); }}><X className="w-5 h-5" /></button>
+          {shown.length > 1 && !navLocked && (
             <>
               <button className="absolute left-2 sm:left-6 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
                 onClick={e => { e.stopPropagation(); setViewIdx((viewIdx - 1 + shown.length) % shown.length); }}><ChevronLeft className="w-6 h-6" /></button>
@@ -194,17 +208,13 @@ export default function AiBoothGalleryPage() {
                 onClick={e => { e.stopPropagation(); setViewIdx((viewIdx + 1) % shown.length); }}><ChevronRight className="w-6 h-6" /></button>
             </>
           )}
-          <div className="max-w-lg w-full" onClick={e => e.stopPropagation()}>
-            {viewing.preview_url ? (
-              <img src={viewing.preview_url} alt={viewing.name} className="w-full max-h-[75vh] object-contain rounded-2xl" />
-            ) : (
-              <div className={`aspect-[3/4] rounded-2xl bg-gradient-to-br ${AI_CATEGORY_GRADIENT[viewing.category] ?? 'from-stone-700 to-stone-900'} flex items-center justify-center`}><Wand2 className="w-16 h-16 text-white/30" /></div>
-            )}
-            <div className="mt-4 text-center">
-              <p className="text-white text-xl font-bold">{viewing.name}</p>
-              {viewing.description && <p className="text-stone-400 mt-1">{viewing.description}</p>}
-              <p className="text-stone-500 text-sm mt-2">{AI_CATEGORY_LABELS[viewing.category] ?? viewing.category} · 1–{viewing.max_people} хүн</p>
-            </div>
+          <div className="max-w-lg w-full max-h-[92dvh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <AiTemplateStudio
+              key={viewing.id}
+              template={viewing}
+              resumeOrderId={resume?.templateId === viewing.id ? resume.orderId : ''}
+              onLockNav={setNavLocked}
+            />
           </div>
         </div>
       )}

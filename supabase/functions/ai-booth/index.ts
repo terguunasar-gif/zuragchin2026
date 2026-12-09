@@ -10,6 +10,10 @@
 //   POST /finalize                   лого давхарласан эцсийн зургийг хадгалах
 //   GET  /result/:resultToken        үр дүнгийн линк (зөвхөн тэр нэг зураг/видео)
 //   POST /claim                      видеоны зургийг төлбөрийн дараа авах
+//   POST /catalog/preview            каталогийн селфи → тамгатай жишээ (төлбөрийн өмнө)
+//   POST /catalog/status             жишээ/төлөв. HD холбоос өгөхгүй
+//   POST /catalog/invoice            нэвтэрсний дараа QPay
+//   POST /catalog/download           төлсний дараа HD
 //
 // «Хөдөлгөөнт видео» (update-63): finalize-ийн дараа AI зурагт тохирох хөдөлгөөнийг Gemini сонгож,
 // Google Veo Lite-аар богино видео бүтээнэ. Видео бэлэн болохыг /status шалгах бүрт ахиулна (video_processing → done).
@@ -23,6 +27,7 @@ import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { buildPreviewPrompt, buildPrompt, clampPeople, imageSizeFor, MAX_PEOPLE } from "./prompt.ts";
 import { GeminiError, generateImage, InlineImage } from "./gemini.ts";
 import { BOOTH_GLAM_ACTION, downloadVeo, glamVideoPrompt, imageDims, motionVideoPrompt, pollVeo, startVeo, suggestMotion } from "./veo.ts";
+import { routeCatalog } from "./catalog.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -151,6 +156,7 @@ Deno.serve(async (req: Request) => {
     if (req.method === "GET" && path.startsWith("/result/")) {
       return json(await getResult(decodeURIComponent(path.slice("/result/".length))));
     }
+    if (path.startsWith("/catalog/")) return await routeCatalog(req, path);
     return json({ error: "Not found", path }, 404);
   } catch (err) {
     if (err instanceof HttpError) return json({ error: err.message }, err.status);

@@ -9,14 +9,14 @@ import { useHomeVideo } from '../lib/homeVideo';
 export default function AiBoothShowcase() {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<AiTemplatePublic[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
   const introVideo = useHomeVideo('home_booth_youtube');
 
   useEffect(() => { fetchAiTemplates().then(setTemplates); }, []);
 
   const shown = [...templates].sort((a, b) => Number(!!b.preview_url) - Number(!!a.preview_url)).slice(0, 8);
-  const active = shown.find(t => t.id === activeId) ?? shown[0] ?? null;
+  const active = shown[0] ?? null;
   const open = () => navigate('/ai-booth');
+  const openTemplate = (id: string) => navigate(`/ai-booth?t=${encodeURIComponent(id)}`);
 
   return (
     <section className="relative px-4 sm:px-6 py-10 sm:py-14 overflow-hidden">
@@ -45,7 +45,7 @@ export default function AiBoothShowcase() {
           ) : (
             <button
               type="button"
-              onClick={open}
+              onClick={() => (active ? openTemplate(active.id) : open())}
               className="relative block w-full aspect-[4/3] rounded-3xl overflow-hidden border border-white/10 bg-stone-900 text-left"
             >
               {active?.preview_url ? (
@@ -69,10 +69,8 @@ export default function AiBoothShowcase() {
               <button
                 key={t?.id ?? `ph-${i}`}
                 type="button"
-                onClick={() => (t ? setActiveId(t.id) : open())}
-                className={`relative flex-shrink-0 w-16 h-20 sm:w-20 sm:h-24 rounded-xl overflow-hidden border ${
-                  t && t.id === active?.id ? 'border-amber-400' : 'border-white/10'
-                }`}
+                onClick={() => (t ? openTemplate(t.id) : open())}
+                className="relative flex-shrink-0 w-16 h-20 sm:w-20 sm:h-24 rounded-xl overflow-hidden border border-white/10"
               >
                 {t?.preview_url ? (
                   <img src={t.preview_url} alt={t.name} className="w-full h-full object-cover" />

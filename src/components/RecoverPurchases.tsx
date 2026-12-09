@@ -4,6 +4,7 @@ import { useI18n } from '../lib/i18n';
 import { normalizeEmail } from '../lib/buyerEmail';
 import { recoveryAuth } from '../lib/supabase';
 import { addPurchaseHistory, type PurchaseHistoryEntry } from '../lib/purchaseHistory';
+import { catalogOrderIdFromAlbum, isCatalogAlbum, rememberCatalogKey } from '../lib/aiCatalog';
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/buyer-purchases`;
 const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
@@ -253,6 +254,12 @@ export default function RecoverPurchases({ onRecovered }: { onRecovered: () => v
 
   function keepOrders(raw: unknown) {
     const orders = Array.isArray(raw) ? raw : [];
+    for (const rawOrder of orders) {
+      if (!rawOrder || typeof rawOrder !== 'object') continue;
+      const row = rawOrder as { albumId?: string; key?: string };
+      const albumId = String(row.albumId ?? '');
+      if (isCatalogAlbum(albumId) && row.key) rememberCatalogKey(catalogOrderIdFromAlbum(albumId), String(row.key));
+    }
     const entries = orders.map(asEntry).filter((e): e is PurchaseHistoryEntry => !!e);
     for (const entry of [...entries].reverse()) addPurchaseHistory(entry);
     setSaved(entries.length);

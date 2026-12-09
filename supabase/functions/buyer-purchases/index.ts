@@ -252,7 +252,15 @@ async function loadOrdersByEmail(db: Db, email: string, phone: string | null): P
   if (phone) query = query.eq("buyer_phone", phone);
   const { data, error } = await query.order("created_at", { ascending: false }).limit(1000);
   if (error) throw new Error(error.message);
-  return groupPaidPurchasesByEmail(email, await toPaidRows(db, (data ?? []) as PurchaseHit[]), phone);
+  const grouped = groupPaidPurchasesByEmail(email, await toPaidRows(db, (data ?? []) as PurchaseHit[]), phone);
+  if (grouped === null) return null;
+  try {
+    const extra = await catalogOrdersForEmail(db, email);
+    return [...grouped, ...extra].sort((a, b) => (b.paidAt || "").localeCompare(a.paidAt || "")).slice(0, 200);
+  } catch (e) {
+    console.log("CATALOG ORDERS:", e instanceof Error ? e.message : "failed");
+    return grouped;
+  }
 }
 
 async function hasPaidEmail(db: Db, email: string, phone: string | null): Promise<boolean> {
@@ -263,7 +271,54 @@ async function hasPaidEmail(db: Db, email: string, phone: string | null): Promis
   if (phone) query = query.eq("buyer_phone", phone);
   const { count, error } = await query;
   if (error) throw new Error(error.message);
-  return (count ?? 0) > 0;
+  if ((count ?? 0) > 0) return true;
+  // AI каталогийн зураг нь имэйл дээр байж болно. Хүснэгт хараахан байхгүй бол алгасна.
+  try {
+    const { count: catalogCount, error: catalogErr } = await db.from("ai_catalog_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "paid")
+      .eq("buyer_email", email);
+    if (catalogErr) return false;
+    return (catalogCount ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function catalogOrdersForEmail(db: Db, email: string): Promise<(RecoveredOrder & { key: string })[]> {
+  const { data, error } = await db.from("ai_catalog_orders")
+    .select("id, access_key, qpay_invoice_id, amount_mnt, paid_at, template_id")
+    .eq("status", "paid")
+    .eq("buyer_email", email)
+    .order("paid_at", { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  const templateIds = [...new Set((data ?? []).map((r) => String(r.template_id ?? "")).filter(Boolean))];
+  const names = new Map<string, string>();
+  if (templateIds.length) {
+    const { data: tpls, error: tplErr } = await db.from("ai_templates").select("id, name").in("id", templateIds);
+    if (tplErr) throw new Error(tplErr.message);
+    for (const t of tpls ?? []) names.set(String(t.id), String(t.name ?? ""));
+  }
+  const out: (RecoveredOrder & { key: string })[] = [];
+  for (const r of data ?? []) {
+    const invoiceId = String(r.qpay_invoice_id ?? "");
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(invoiceId)) continue;
+    const id = String(r.id ?? "");
+    out.push({
+      invoiceId,
+      albumId: `ai-catalog:${id}`,
+      albumName: (names.get(String(r.template_id ?? "")) || "AI зураг").slice(0, 200),
+      albumLink: `/ai-booth?order=${id}`,
+      total: Number(r.amount_mnt) || 0,
+      downloads: 1,
+      prints: 0,
+      buyerName: "",
+      paidAt: String(r.paid_at ?? ""),
+      key: String(r.access_key ?? ""),
+    });
+  }
+  return out;
 }
 
 function bearerJwt(req: Request): string {
