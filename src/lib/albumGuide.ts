@@ -317,6 +317,18 @@ export function dropGuideCartPhoto(session: GuideSession, photoId: string): Guid
   return { ...session, choices, selected };
 }
 
+/** Зурагтай цомогт «Тийм» дарахад гарах мөр. Хоосон цомогт үүнийг битгий хэл. */
+export const GUIDE_ALL_PHOTOS_MSG = 'Бүх зургийг харууллаа. Дээрх сэдвээр шүүж болно. Хүссэн зургаа тэмдэглээд «Сонгож дууслаа» дарна уу.';
+
+/** Хоосон цомогт «бүх зургийг харууллаа» гэж хэлэхгүй — эзэн зураг оруулах хоосон төлөвийг харна. */
+export function guideBrowseBotMessage(photoCount: number): string | null {
+  return photoCount > 0 ? GUIDE_ALL_PHOTOS_MSG : null;
+}
+
+export function hideEmptyAlbumBrowseNotice(text: string, photoCount: number): boolean {
+  return photoCount === 0 && text.startsWith('Бүх зургийг харууллаа');
+}
+
 export type GuideAction = 'yes' | 'no' | 'folder' | null;
 
 /** Дүрэмт хариу. Танихгүй бол null — тэгвэл help-bot руу өгнө. */

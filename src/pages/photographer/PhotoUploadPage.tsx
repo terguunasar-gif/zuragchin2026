@@ -166,7 +166,8 @@ export default function PhotoUploadPage() {
         return;
       }
 
-      if (albumData.owner_id === profile.id) {
+      // Эзэн болон админ — цомгийн харагдац дээрх «Зураг оруулах» эндээс орно.
+      if (albumData.owner_id === profile.id || profile.role?.includes('admin')) {
         setAlbum(albumData);
         setCheckingAccess(false);
         return;

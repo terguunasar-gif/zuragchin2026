@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { downloadExpired, dropGuideCartPhoto, emptyGuide, groupOwned, guidePaySummary, mergeOwned, normalizeMnPhone, prepareGuideEntry, readGuideInvoice, rememberPurchase, returningWelcome, ruleReply } from '../src/lib/albumGuide.ts';
+import { downloadExpired, dropGuideCartPhoto, emptyGuide, groupOwned, guideBrowseBotMessage, guidePaySummary, hideEmptyAlbumBrowseNotice, mergeOwned, normalizeMnPhone, prepareGuideEntry, readGuideInvoice, rememberPurchase, returningWelcome, ruleReply } from '../src/lib/albumGuide.ts';
 import { canShareFiles } from '../src/lib/browserEnv.ts';
 
 assert.equal(normalizeMnPhone('99112233'), '99112233');
@@ -64,5 +64,11 @@ assert.equal(downloadExpired('2000-01-01T00:00:00Z'), true);
 assert.equal(downloadExpired('2999-01-01T00:00:00Z'), false);
 assert.equal(downloadExpired(null), false);
 assert.equal(canShareFiles([]), false);
+
+assert.equal(guideBrowseBotMessage(0), null);
+assert.match(guideBrowseBotMessage(4) ?? '', /^Бүх зургийг харууллаа/);
+assert.equal(hideEmptyAlbumBrowseNotice('Бүх зургийг харууллаа. Дээрх сэдвээр шүүж болно.', 0), true);
+assert.equal(hideEmptyAlbumBrowseNotice('Бүх зургийг харууллаа. Дээрх сэдвээр шүүж болно.', 2), false);
+assert.equal(hideEmptyAlbumBrowseNotice('Сайн байна уу', 0), false);
 
 console.log('album guide ok');
