@@ -278,6 +278,45 @@ export function guidePaySummary(name: string, photoCount: number, downloads: num
   return `${name}, та ${photoCount} зураг сонгосон байна (татах ${downloads}, угаалгах ${prints}). Нийт ${totalLabel} төлнө.`;
 }
 
+/**
+ * Үнэгүй хуваалцах цомог (`albums.is_free`, «Худалдах» биш) дээр төлбөргүй татах зургийн тоо.
+ * «Түр хадгалах» (`download: false`) болон үнэ > 0 (AI бүүт, угаалга) ордоггүй.
+ * Худалдах цомог, эсвэл сагсны төлөх дүн 0-ээс их бол 0 — QPay товч хэвээр үлдэнэ.
+ */
+export function guideFreeDownloadCount(
+  isFreeAlbum: boolean,
+  total: number,
+  choices: { download: boolean; price: number }[],
+): number {
+  if (!isFreeAlbum || total > 0) return 0;
+  return choices.reduce((n, c) => n + (c.download && !(Number(c.price) > 0) ? 1 : 0), 0);
+}
+
+/** Доод товч: «Зургуудаа татах (N) — үнэгүй» */
+export function guideFreeDownloadLabel(count: number): string {
+  return `Зургуудаа татах (${count}) — үнэгүй`;
+}
+
+/** Ижил нэртэй файлууд утасны таталтад бие биеэ дарж үлдэхгүй. */
+export function uniqueDownloadName(name: string, used: Set<string>): string {
+  const clean = name.replace(/[\\/]/g, '_').trim() || 'zurag.jpg';
+  if (!used.has(clean)) {
+    used.add(clean);
+    return clean;
+  }
+  const dot = clean.lastIndexOf('.');
+  const stem = dot > 0 ? clean.slice(0, dot) : clean;
+  const ext = dot > 0 ? clean.slice(dot) : '';
+  let i = 2;
+  let next = `${stem}-${i}${ext}`;
+  while (used.has(next)) {
+    i += 1;
+    next = `${stem}-${i}${ext}`;
+  }
+  used.add(next);
+  return next;
+}
+
 export function readGuideInvoice(raw: unknown): GuideInvoice | null {
   if (!raw || typeof raw !== 'object') return null;
   const i = raw as Partial<GuideInvoice>;

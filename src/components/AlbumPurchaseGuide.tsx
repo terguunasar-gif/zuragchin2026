@@ -6,7 +6,7 @@ import { activationAlive, chunkList, isAndroid, saveFilesToGallery, socialInAppN
 import { supabase } from '../lib/supabase';
 import BankLinks, { type BankLink } from './BankLinks';
 import {
-  askHelpBot, downloadExpired, dropGuideCartPhoto, fetchLeadPurchases, fetchPhonePurchases, groupOwned, guideBrowseBotMessage, guidePaySummary, hideEmptyAlbumBrowseNotice, loadGuide, markGuidePaid, mergeOwned, normalizeMnPhone, prepareGuideEntry, rememberPurchase, ruleReply, saveGuide, setAlbumGuideActive, syncGuideLead,
+  askHelpBot, downloadExpired, dropGuideCartPhoto, fetchLeadPurchases, fetchPhonePurchases, groupOwned, guideBrowseBotMessage, guideFreeDownloadCount, guideFreeDownloadLabel, guidePaySummary, hideEmptyAlbumBrowseNotice, loadGuide, markGuidePaid, mergeOwned, normalizeMnPhone, prepareGuideEntry, rememberPurchase, ruleReply, saveGuide, setAlbumGuideActive, syncGuideLead, uniqueDownloadName,
   type GuideCartLine, type GuideChoice, type GuideInvoice, type GuideMsg, type GuideSession, type GuideStep, type OwnedPhoto,
 } from '../lib/albumGuide';
 import { cachedUndownloaded, everyDownloaded, idsWithServerDownloads, readDownloadedIds, undownloadedByInvoice, writeDownloadedIds } from '../lib/receiptDownloads';
@@ -649,6 +649,13 @@ export default function AlbumPurchaseGuide({
   const paying = (c: GuideChoice) => c.download || (printsOpen && c.print);
   const ready = session.choices.some(paying);
   const laterCount = session.choices.filter(c => !paying(c)).length;
+  // Үнэгүй хуваалцах цомог: «Түр хадгалах»-аас бусад 0₮ зураг анхнаасаа таталтад орно. Худалдах цомог QPay хэвээр.
+  const freeCount = guideFreeDownloadCount(album.is_free, total, session.choices.flatMap(c => {
+    const p = photos.find(x => x.id === c.photoId);
+    if (!p || p.source === 'ai_booth') return [];
+    return [{ download: c.download, price: dlPrice(p, album, aiPrice) }];
+  }));
+  const freeCheckout = freeCount > 0;
 
   async function redownload(item: OwnedPhoto) {
     setPastNote('');
@@ -808,8 +815,74 @@ export default function AlbumPurchaseGuide({
     }
   }
 
+  /** Үнэгүй цомгийн таталт: төлбөргүй, эх чанараар. Утас дээр төлсөн таталттай ижил багцаар хадгална. */
+  async function downloadFree() {
+    if (!album.is_free || dlBusy || total > 0 || freeCount < 1) return;
+    const picks = session.choices.filter(c => {
+      const p = photos.find(x => x.id === c.photoId);
+      return !!p && p.source !== 'ai_booth' && c.download && !(dlPrice(p, album, aiPrice) > 0);
+    });
+    if (!picks.length) return;
+    const keep = session.choices.filter(c => !paying(c)).map(c => c.photoId);
+    if (keep.length) setLater(writeLater(album.id, [...new Set([...later, ...keep])]));
+    setDlBusy(true);
+    setDlNote('');
+    setSaveQueue([]);
+    setQueueNote('');
+    try {
+      const files: File[] = [];
+      const used = new Set<string>();
+      setDlProg({ done: 0, total: picks.length });
+      let n = 0;
+      let failed = 0;
+      let firstErr = '';
+      for (const c of picks) {
+        n += 1;
+        setDlProg({ done: n, total: picks.length });
+        try {
+          const res = await fetch(`${QPAY_FN_URL}/free-download`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${QPAY_ANON}` },
+            body: JSON.stringify({ photoId: c.photoId }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.signedUrl) {
+            failed += 1;
+            firstErr = firstErr || (typeof data.error === 'string' ? data.error : '');
+            continue;
+          }
+          let blob = await (await fetch(data.signedUrl)).blob();
+          blob = await applyBaseEdit(blob, data.adjust as (PhotoAdjust & PrintCrop) | undefined);
+          if (hasEdit(c.editDl) && c.editDl) blob = await preparePrintBlob(blob, 'original', c.editDl);
+          const raw = typeof data.filename === 'string' && data.filename ? data.filename : 'zurag.jpg';
+          const named = /\.(jpe?g|png|webp)$/i.test(raw) ? raw : `${raw}.jpg`;
+          files.push(new File([blob], uniqueDownloadName(named, used), { type: blob.type || 'image/jpeg' }));
+        } catch {
+          failed += 1;
+        }
+      }
+      if (!files.length) {
+        setDlNote(firstErr || 'Татаж чадсангүй. Дахин оролдоно уу.');
+        return;
+      }
+      setDlProg({ done: files.length, total: picks.length, saving: true });
+      const batches = chunkList(files).map(list => ({ files: list, onSaved: () => {} }));
+      const msg = await saveOrQueue(batches, how => (how === 'shared'
+        ? 'Нээгдсэн цонхноос «Save Image / Хадгалах»-ыг дарж галерей руу хийнэ үү.'
+        : (isAndroid
+          ? 'Зургууд татагдлаа. Утасны Галерей эсвэл Downloads хавтсаас харна уу.'
+          : 'Таталт эхэллээ.')));
+      setDlNote((msg || '') + (failed > 0 ? ` ${failed} зураг татагдсангүй — дахин дарна уу.` : ''));
+    } catch {
+      setDlNote('Татаж чадсангүй. Дахин оролдоно уу.');
+    } finally {
+      setDlBusy(false);
+      setDlProg(null);
+    }
+  }
+
   function beginPay() {
-    if (!ready || total <= 0) return;
+    if (freeCheckout || !ready || total <= 0) return;
     const downloads = session.choices.filter(c => c.download).length;
     const prints = session.choices.filter(c => printsOpen && c.print).length;
     // Сонгоогүй үлдсэнийг түр хадгална
@@ -1253,10 +1326,23 @@ export default function AlbumPurchaseGuide({
             {laterCount > 0 && (
               <p className="text-xs text-sky-200 flex items-center gap-1.5"><Bookmark className="w-3.5 h-3.5" /> {laterCount} зураг түр хадгалагдана — дараа нь цомгоос «Түр хадгалсан» дээр дарж авна.</p>
             )}
-            <button id="zm-guide-pay" type="button" disabled={!ready || total <= 0} onClick={beginPay}
-              className="w-full bg-amber-500 disabled:opacity-40 text-stone-950 font-bold rounded-xl py-3.5">
-              {total > 0 ? `QPay-ээр төлөх · ${money(total)}` : 'Татах зургаа сонгоно уу'}
+            <button id="zm-guide-pay" type="button" disabled={freeCheckout ? dlBusy : (!ready || total <= 0)} onClick={freeCheckout ? () => { void downloadFree(); } : beginPay}
+              className="w-full bg-amber-500 disabled:opacity-40 text-stone-950 font-bold rounded-xl py-3.5 flex items-center justify-center gap-2">
+              {freeCheckout && dlBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+              {freeCheckout && dlBusy
+                ? (dlProg?.saving ? `Галерей руу хадгалж байна… ${dlProg.done} зураг` : `Татаж байна… ${dlProg?.done ?? 0} / ${dlProg?.total ?? freeCount}`)
+                : freeCheckout
+                  ? guideFreeDownloadLabel(freeCount)
+                  : (total > 0 ? `QPay-ээр төлөх · ${money(total)}` : 'Татах зургаа сонгоно уу')}
             </button>
+            {freeCheckout && dlProg && (
+              <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden" aria-hidden>
+                <div className="h-full bg-amber-400 transition-all duration-300"
+                  style={{ width: `${Math.round(((dlProg.saving ? dlProg.total : Math.max(0, dlProg.done - 1)) / Math.max(1, dlProg.total)) * 100)}%` }} />
+              </div>
+            )}
+            {freeCheckout && queueButtons()}
+            {freeCheckout && dlNote && <p className="text-sm text-stone-300 text-center">{dlNote}</p>}
           </div>
         )}
 
