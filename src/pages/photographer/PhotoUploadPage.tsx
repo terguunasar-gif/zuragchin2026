@@ -4,6 +4,7 @@ import {
   ArrowLeft, Upload, X, CheckCircle2, AlertCircle, LogOut, User, Loader2, Tag, ChevronDown, ChevronUp, Eye, FolderOpen, FolderPlus, Gauge, Plus,
 } from 'lucide-react';
 import QuotaPayModal, { QuotaPackage, normalizeQuotaPackages, DEFAULT_QUOTA_PACKAGES } from '../../components/QuotaPayModal';
+import PackageUpgradeModal from '../../components/PackageUpgradeModal';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { applyWatermark, makeSalePreview, WatermarkPosition } from '../../lib/watermark';
@@ -13,6 +14,8 @@ import BrandMark from '../../components/BrandMark';
 import CameraInboxPanel from '../../components/CameraInboxPanel';
 import LocalFolderPanel from '../../components/LocalFolderPanel';
 import { useCameraUploadVisibility } from '../../lib/cameraUploadSettings';
+import { DEFAULT_FREE_PACKAGES, FreePackage, loadFreePackages } from '../../lib/freePackages';
+import type { PhotoPlan } from '../../lib/packageFit';
 
 interface AlbumInfo {
   id: string;
@@ -25,6 +28,7 @@ interface AlbumInfo {
   is_free?: boolean;
   free_activated?: boolean;
   photo_limit?: number | null;
+  package_code?: string | null;
   watermark_strength?: string | null;
 }
 
@@ -104,6 +108,11 @@ export default function PhotoUploadPage() {
   const [quotaPkgs, setQuotaPkgs] = useState<QuotaPackage[]>(DEFAULT_QUOTA_PACKAGES);
   const [payPkg, setPayPkg] = useState<QuotaPackage | null>(null);
   const [showQuotaPkgs, setShowQuotaPkgs] = useState(false);
+  const [freePlans, setFreePlans] = useState<FreePackage[]>([]);
+  const [freeUsed, setFreeUsed] = useState<number | null>(null);
+  const [namesReady, setNamesReady] = useState(false);
+  const [resumeSignal, setResumeSignal] = useState(0);
+  const [pkgModal, setPkgModal] = useState<{ suggestedCode: string | null; needed: number; folderCount: number } | null>(null);
 
   async function loadQuota(albumIdArg: string): Promise<PhotoQuota | null> {
     const { data, error } = await supabase.rpc('photographer_quota', { p_album_id: albumIdArg });
@@ -150,7 +159,7 @@ export default function PhotoUploadPage() {
     (async () => {
       const { data: albumData } = await supabase
         .from('albums')
-        .select('id, name, event_date, watermark_type, watermark_value, watermark_position, owner_id, is_free, free_activated, photo_limit')
+        .select('id, name, event_date, watermark_type, watermark_value, watermark_position, owner_id, is_free, free_activated, photo_limit, package_code')
         .eq('id', albumId)
         .maybeSingle();
 
@@ -190,24 +199,52 @@ export default function PhotoUploadPage() {
   }, [albumId, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!album?.is_free) return;
+    loadFreePackages().then(setFreePlans).catch(() => setFreePlans(DEFAULT_FREE_PACKAGES));
+  }, [album?.id, album?.is_free]);
+
+  useEffect(() => {
     if (!album) return;
+    let cancel = false;
+    setNamesReady(false);
+    setFreeUsed(null);
     (async () => {
       const names = new Set<string>();
       const counts: Record<string, number> = {};
-      for (let from = 0; from < 20000; from += 1000) {
-        const { data } = await supabase.from('photo_uploads').select('filename, folder_id')
-          .eq('album_id', album.id).range(from, from + 999);
-        (data ?? []).forEach(r => {
-          if (r.filename) names.add(String(r.filename).toLowerCase());
-          const k = (r as { folder_id?: string | null }).folder_id || '';
-          counts[k] = (counts[k] ?? 0) + 1;
-        });
-        if (!data || data.length < 1000) break;
+      let nonAi = 0;
+      let cols = 'filename, folder_id, source';
+      try {
+        for (let from = 0; from < 20000; from += 1000) {
+          let { data, error } = await supabase.from('photo_uploads').select(cols)
+            .eq('album_id', album.id).range(from, from + 999);
+          if (error && cols.includes('source')) {
+            cols = 'filename, folder_id';
+            ({ data, error } = await supabase.from('photo_uploads').select(cols)
+              .eq('album_id', album.id).range(from, from + 999));
+          }
+          if (error || !data) break;
+          data.forEach(r => {
+            const row = r as { filename?: string | null; folder_id?: string | null; source?: string | null };
+            if (row.filename) names.add(String(row.filename).toLowerCase());
+            const k = row.folder_id || '';
+            counts[k] = (counts[k] ?? 0) + 1;
+            if (row.source !== 'ai_booth') nonAi++;
+          });
+          if (data.length < 1000) break;
+        }
+      } finally {
+        if (!cancel) {
+          const next = new Set(existingNamesRef.current);
+          names.forEach(n => next.add(n));
+          existingNamesRef.current = next;
+          setFolderCounts(counts);
+          setFreeUsed(nonAi);
+          setNamesReady(true);
+          setFiles(prev => prev.map(f => ({ ...f, dupInAlbum: f.status === 'idle' && next.has(f.file.name.toLowerCase()) })));
+        }
       }
-      setFolderCounts(counts);
-      existingNamesRef.current = names;
-      setFiles(prev => prev.map(f => ({ ...f, dupInAlbum: f.status === 'idle' && names.has(f.file.name.toLowerCase()) })));
     })();
+    return () => { cancel = true; };
   }, [album?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function addFiles(incoming: File[]) {
@@ -412,7 +449,18 @@ export default function PhotoUploadPage() {
       }
     }
 
+    existingNamesRef.current.add(file.name.toLowerCase());
     return inserted?.id ?? null;
+  }
+
+  async function afterPackagePaid() {
+    if (!albumId) return;
+    const { data } = await supabase.from('albums')
+      .select('photo_limit, package_code, free_activated')
+      .eq('id', albumId).maybeSingle();
+    if (data) setAlbum(prev => prev ? { ...prev, ...data } : prev);
+    setPkgModal(null);
+    setResumeSignal(n => n + 1);
   }
 
   async function uploadAll() {
@@ -580,6 +628,27 @@ export default function PhotoUploadPage() {
                 <LocalFolderPanel
                   albumId={album.id}
                   process={(file, onProgress) => processAndUpload(file, batchPrices, p => onProgress(p))}
+                  knownNamesRef={existingNamesRef}
+                  namesReady={namesReady}
+                  resumeSignal={resumeSignal}
+                  upgrade={album.is_free
+                    ? {
+                        mode: 'absolute',
+                        used: freeUsed ?? 0,
+                        limit: album.free_activated && album.photo_limit ? album.photo_limit : null,
+                        plans: freePlans,
+                      }
+                    : quota
+                      ? { mode: 'additive', used: quota.used, limit: quota.quota, plans: quotaPkgs }
+                      : null}
+                  onUpgrade={(info: { plan: PhotoPlan | null; needed: number; folderCount: number }) => {
+                    if (album.is_free) {
+                      setPkgModal({ suggestedCode: info.plan?.code ?? null, needed: info.needed, folderCount: info.folderCount });
+                      return;
+                    }
+                    if (info.plan) setPayPkg({ code: info.plan.code, name: info.plan.name, photos: info.plan.photos, price: info.plan.price });
+                    else setShowQuotaPkgs(true);
+                  }}
                 />
               </div>
             )}
@@ -891,8 +960,22 @@ export default function PhotoUploadPage() {
             setPayPkg(null);
             loadQuota(album.id);
             // Хязгаараас болж орж чадаагүй зургуудыг дахин дараалалд оруулна
-            setFiles(prev => prev.map(f => (f.status === 'error' && /хязгаар/i.test(f.errorMsg ?? '') ? { ...f, status: 'idle', progress: 0, errorMsg: '' } : f)));
+            setFiles(prev => prev.map(f => (f.status === 'error' && /хязгаар|quota/i.test(f.errorMsg ?? '') ? { ...f, status: 'idle', progress: 0, errorMsg: '' } : f)));
+            setResumeSignal(n => n + 1);
           }} />
+      )}
+      {pkgModal && album?.is_free && (
+        <PackageUpgradeModal
+          albumId={album.id}
+          plans={freePlans}
+          suggestedCode={pkgModal.suggestedCode}
+          minPhotos={pkgModal.needed}
+          folderCount={pkgModal.folderCount}
+          currentCode={album.package_code ?? null}
+          activated={!!album.free_activated}
+          onClose={() => setPkgModal(null)}
+          onPaid={() => { void afterPackagePaid(); }}
+        />
       )}
     </div>
   );
