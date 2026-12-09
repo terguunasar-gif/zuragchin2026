@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Download, Loader2, Printer, Receipt } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { listPurchaseHistory } from '../lib/purchaseHistory';
+import { downloadCatalogHd, recallCatalogKey } from '../lib/aiCatalog';
+import { saveImageToDevice } from '../lib/aiBooth';
 
 export interface BuyerPurchaseRow {
   id: string; qpay_invoice_id: string; created_at: string; album_name: string; share_link: string;
@@ -40,8 +42,36 @@ const PRINT_STATUS: Record<string, { label: string; cls: string }> = {
   delivered: { label: 'Хүлээлгэж өгсөн', cls: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' },
 };
 
+interface CatalogOrder { id: string; template_name: string; amount_mnt: number; paid_at: string | null; expires_at: string }
+
 export default function BuyerPurchases({ rows, loading }: { rows: BuyerPurchaseRow[]; loading: boolean }) {
   const navigate = useNavigate();
+  const [catalog, setCatalog] = useState<CatalogOrder[] | null>(null);
+  const [savingId, setSavingId] = useState('');
+  const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    let cancel = false;
+    supabase.rpc('my_ai_catalog_orders').then(({ data, error }) => {
+      if (cancel) return;
+      if (error) { setCatalog([]); return; }
+      setCatalog((data ?? []) as CatalogOrder[]);
+    });
+    return () => { cancel = true; };
+  }, []);
+
+  async function saveCatalog(id: string) {
+    setSavingId(id);
+    setSaveError('');
+    try {
+      const file = await downloadCatalogHd(id, recallCatalogKey(id));
+      await saveImageToDevice(file.blob, file.filename);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Зураг татаж чадсангүй');
+    } finally {
+      setSavingId('');
+    }
+  }
 
   // Захиалга (нэхэмжлэх) бүрээр бүлэглэнэ
   const orders = useMemo(() => {
@@ -63,9 +93,10 @@ export default function BuyerPurchases({ rows, loading }: { rows: BuyerPurchaseR
   return (
     <div className="mt-8">
       <h2 className="text-white font-semibold text-lg mb-4">Миний худалдан авалт</h2>
-      {loading && rows.length === 0 ? (
+      {saveError && <p className="text-red-300 text-sm mb-3">{saveError}</p>}
+      {(loading || catalog === null) && rows.length === 0 ? (
         <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 text-amber-400 animate-spin" /></div>
-      ) : orders.length === 0 ? (
+      ) : orders.length === 0 && (catalog?.length ?? 0) === 0 ? (
         <div className="bg-white/5 border border-white/10 rounded-2xl p-10 text-center">
           <Receipt className="w-8 h-8 text-stone-600 mx-auto mb-3" />
           <p className="text-white font-medium mb-1">Худалдан авалт алга</p>
@@ -111,6 +142,31 @@ export default function BuyerPurchases({ rows, loading }: { rows: BuyerPurchaseR
                   ))}
                 </div>
               </button>
+            );
+          })}
+        </div>
+      )}
+      {(catalog?.length ?? 0) > 0 && (
+        <div className="mt-6 space-y-3">
+          <h3 className="text-white font-semibold">AI бүүтийн зураг</h3>
+          {(catalog ?? []).map((order) => {
+            const expired = new Date(order.expires_at).getTime() < Date.now();
+            return (
+              <div key={order.id} className="bg-white/5 border border-white/10 rounded-2xl p-4 flex items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-white font-semibold truncate">{order.template_name || 'AI зураг'}</p>
+                  <p className="text-stone-500 text-xs mt-0.5">₮{Math.round(order.amount_mnt).toLocaleString('en-US')} · {order.paid_at ? fmtDate(order.paid_at) : ''}</p>
+                </div>
+                {expired ? (
+                  <span className="text-stone-500 text-xs">Хугацаа дууссан</span>
+                ) : (
+                  <button type="button" disabled={savingId === order.id} onClick={() => { void saveCatalog(order.id); }}
+                    className="flex items-center gap-1.5 bg-amber-500 disabled:opacity-60 text-stone-950 font-bold text-sm px-3 py-2 rounded-xl">
+                    {savingId === order.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                    Татах
+                  </button>
+                )}
+              </div>
             );
           })}
         </div>
