@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Bookmark, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Images, Loader2, MessageCircle, QrCode, ScanLine, Search, Send, X } from 'lucide-react';
 import type { AlbumData, PhotoData } from '../pages/PublicAlbumPage';
 import { activationAlive, chunkList, isAndroid, saveFilesToGallery, socialInAppName } from '../lib/browserEnv';
 import { supabase } from '../lib/supabase';
 import BankLinks, { type BankLink } from './BankLinks';
 import {
-  askHelpBot, downloadExpired, dropGuideCartPhoto, fetchLeadPurchases, fetchPhonePurchases, groupOwned, guidePaySummary, loadGuide, markGuidePaid, mergeOwned, normalizeMnPhone, prepareGuideEntry, rememberPurchase, ruleReply, saveGuide, setAlbumGuideActive, syncGuideLead,
+  askHelpBot, downloadExpired, dropGuideCartPhoto, fetchLeadPurchases, fetchPhonePurchases, groupOwned, guideBrowseBotMessage, guidePaySummary, hideEmptyAlbumBrowseNotice, loadGuide, markGuidePaid, mergeOwned, normalizeMnPhone, prepareGuideEntry, rememberPurchase, ruleReply, saveGuide, setAlbumGuideActive, syncGuideLead,
   type GuideCartLine, type GuideChoice, type GuideInvoice, type GuideMsg, type GuideSession, type GuideStep, type OwnedPhoto,
 } from '../lib/albumGuide';
 import { cachedUndownloaded, everyDownloaded, idsWithServerDownloads, readDownloadedIds, undownloadedByInvoice, writeDownloadedIds } from '../lib/receiptDownloads';
@@ -52,7 +53,7 @@ function closeLightbox(setViewerId: (id: string | null) => void) {
 }
 
 export default function AlbumPurchaseGuide({
-  album, photos, folders, aiPrice, paidInvoice, onInvoiceCreated, onPaid, onClose, onDropCartPhoto,
+  album, photos, folders, aiPrice, paidInvoice, onInvoiceCreated, onPaid, onClose, onDropCartPhoto, canUpload = false,
 }: {
   album: AlbumData;
   photos: PhotoData[];
@@ -64,6 +65,8 @@ export default function AlbumPurchaseGuide({
   onClose: () => void;
   /** «Энгийн харагдац»-ын сагснаас зургийг хасах (хөтөчөөс «Хасах» дарахад) */
   onDropCartPhoto?: (photoId: string) => void;
+  /** Цомгийн эзэн эсвэл админ — «Зураг оруулах» товч. Зочид харахгүй. */
+  canUpload?: boolean;
 }) {
   const [session, setSession] = useState<GuideSession>(() => prepareGuideEntry(loadGuide(album.id), album.name));
   const [draft, setDraft] = useState('');
@@ -348,9 +351,10 @@ export default function AlbumPurchaseGuide({
 
   // «Тийм» → сэдэв асуулгүй шууд бүх зураг (сэдвүүд зургийн дээд мөрөнд товчоор харагдана)
   const SELECTED_MSG = 'Таны сонгосон зургууд. Татах/угаалгах сонголтоо шалгаад QPay-ээр төлнө үү.';
-  const BROWSE_ALL_MSG = 'Бүх зургийг харууллаа. Дээрх сэдвээр шүүж болно. Хүссэн зургаа тэмдэглээд «Сонгож дууслаа» дарна уу.';
   function acceptYes() {
-    go('browse', { folderId: null }, BROWSE_ALL_MSG);
+    const bot = guideBrowseBotMessage(photos.length);
+    if (bot) go('browse', { folderId: null }, bot);
+    else go('browse', { folderId: null });
   }
 
   function openFolder(id: string | null, label: string) {
@@ -369,7 +373,13 @@ export default function AlbumPurchaseGuide({
       return;
     }
     if (ruled?.action === 'yes') {
-      commit({ ...session, messages: [...messages, { role: 'bot', text: BROWSE_ALL_MSG }], step: 'browse', folderId: null });
+      const bot = guideBrowseBotMessage(photos.length);
+      commit({
+        ...session,
+        messages: bot ? [...messages, { role: 'bot', text: bot }] : messages,
+        step: 'browse',
+        folderId: null,
+      });
       return;
     }
     if (ruled?.action === 'folder' && ruled.folderId) {
@@ -974,7 +984,8 @@ export default function AlbumPurchaseGuide({
   }
 
   const others = named.filter(f => f.id !== session.folderId);
-  const shownMessages = chatOpen ? session.messages : session.messages.slice(-1);
+  const guideMessages = session.messages.filter(m => !hideEmptyAlbumBrowseNotice(m.text, photos.length));
+  const shownMessages = chatOpen ? guideMessages : guideMessages.slice(-1);
 
   return (
     <div className={`fixed inset-x-0 bottom-0 z-[45] bg-stone-950 text-white flex flex-col ${inApp ? 'top-24' : 'top-0'}`}>
@@ -1001,6 +1012,12 @@ export default function AlbumPurchaseGuide({
             </div>
         )}
       </header>
+
+      {canUpload && (
+        <div className="px-3 py-2 border-b border-white/10 shrink-0">
+          <AlbumUploadLink albumId={album.id} className="w-full sm:w-auto" />
+        </div>
+      )}
 
       {session.step === 'browse' && named.length > 0 && (
         <div className="flex items-center px-3 py-2 border-b border-white/10 shrink-0">
@@ -1097,6 +1114,18 @@ export default function AlbumPurchaseGuide({
               </button>
             </form>
             {numErr && <p className="text-red-300 text-xs -mt-1 mb-3">{numErr}</p>}
+            {photos.length === 0 ? (
+              <div className="text-center py-16 px-4">
+                <p className="text-white font-semibold text-lg">Цомогт зураг алга.</p>
+                {canUpload ? (
+                  <div className="mt-4 flex justify-center">
+                    <AlbumUploadLink albumId={album.id} />
+                  </div>
+                ) : (
+                  <p className="text-stone-400 text-sm mt-2">Зурагчид одоогоор зураг оруулаагүй байна.</p>
+                )}
+              </div>
+            ) : (
             <div className={`grid ${cols === 1 ? 'grid-cols-1 gap-3 max-w-xl mx-auto' : cols === 3 ? 'grid-cols-3 gap-1.5' : 'grid-cols-2 sm:grid-cols-3 gap-2'}`}>
               {visible.map(p => {
                 const on = session.selected.includes(p.id);
@@ -1124,6 +1153,7 @@ export default function AlbumPurchaseGuide({
                 );
               })}
             </div>
+            )}
             {others.length > 0 && (
               <div className="mt-4">
                 <p className="text-sm font-semibold mb-2">Бусад сэдэвтэй зургууд</p>
@@ -1433,7 +1463,7 @@ export default function AlbumPurchaseGuide({
 
       {DEBUG && dbg && <p className="shrink-0 px-3 py-1 text-[10px] text-amber-300 break-all">{dbg}</p>}
       {/* Чат — баруун доод буланд (бүх яриа, «Энгийн харагдац» руу шилжих) */}
-      {session.messages.length > 0 && session.step !== 'welcome' && <button type="button" onClick={() => setChatOpen(o => !o)} aria-pressed={chatOpen} aria-label="Чат"
+      {guideMessages.length > 0 && session.step !== 'welcome' && <button type="button" onClick={() => setChatOpen(o => !o)} aria-pressed={chatOpen} aria-label="Чат"
         className={`absolute right-4 z-10 w-12 h-12 rounded-full flex items-center justify-center shadow-[0_8px_30px_rgba(245,158,11,.35)] ${
           session.step === 'browse' ? 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(1.25rem+env(safe-area-inset-bottom))]'
         } ${chatOpen ? 'bg-white text-stone-950' : 'bg-amber-500 text-stone-950'}`}>
@@ -1514,6 +1544,18 @@ export default function AlbumPurchaseGuide({
         />
       )}</Suspense>
     </div>
+  );
+}
+
+/** Одоогийн цомгийг урьдчилан сонгосон «Зураг байршуулах» хуудас. Зөвхөн эзэн/админд харуулна. */
+function AlbumUploadLink({ albumId, className = '' }: { albumId: string; className?: string }) {
+  return (
+    <Link
+      to={`/dashboard/albums/${albumId}/upload`}
+      className={`inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold rounded-xl px-4 py-2.5 text-sm ${className}`}
+    >
+      📤 Зураг оруулах
+    </Link>
   );
 }
 

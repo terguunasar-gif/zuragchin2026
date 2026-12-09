@@ -111,6 +111,7 @@ const EN: Record<string, string> = {
   'Үнэгүй татах': 'Free download',
   'Зураг байхгүй байна': 'No photos yet',
   'Зурагчид одоогоор зураг байршуулаагүй байна.': 'The photographers haven’t uploaded any photos yet.',
+  'Цомогт зураг алга.': 'This album has no photos yet.',
   'Нэмэгдсэн ✓': 'Added ✓',
   'Татах': 'Download',
   'Үнэгүй': 'Free',

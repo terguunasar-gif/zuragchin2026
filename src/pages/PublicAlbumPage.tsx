@@ -892,6 +892,7 @@ export default function PublicAlbumPage() {
           }}
           onClose={() => setGuideOn(false)}
           onDropCartPhoto={photoId => setCart(c => c.filter(x => x.photoId !== photoId))}
+          canUpload={canManage}
         />
       )}</Suspense>
       <header className="border-b border-white/10 sticky top-0 z-30 bg-stone-950/95 backdrop-blur-sm">
@@ -946,7 +947,15 @@ export default function PublicAlbumPage() {
       </header>
 
       <div className="max-w-7xl mx-auto px-6 py-8 border-b border-white/5">
-        <h1 className="text-white text-3xl font-bold mb-3">{album.name}</h1>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
+          <h1 className="text-white text-3xl font-bold">{album.name}</h1>
+          {canManage && (
+            <button type="button" onClick={() => navigate(`/dashboard/albums/${album.id}/upload`)}
+              className="inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold px-4 py-2.5 rounded-xl text-sm w-full sm:w-auto shrink-0">
+              📤 {t('Зураг оруулах')}
+            </button>
+          )}
+        </div>
         <div className="flex flex-wrap gap-5 text-sm text-stone-400 mb-3">
           <span className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-amber-400" />
@@ -1138,12 +1147,24 @@ export default function PublicAlbumPage() {
         ) : folderFilter === 'guests' && guestInfo ? (
           <GuestPhotosSection albumId={album.id} lockToken={lockTokenState} info={guestInfo} onInfo={setGuestInfo} />
         ) : photos.length === 0 ? (
-          <div className="text-center py-24">
+          <div className="text-center py-24 px-4">
             <div className="w-16 h-16 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-4">
               <ImageIcon className="w-8 h-8 text-stone-500" />
             </div>
-            <p className="text-white font-medium text-lg mb-2">{t('Зураг байхгүй байна')}</p>
-            <p className="text-stone-500 text-sm">{t('Зурагчид одоогоор зураг байршуулаагүй байна.')}</p>
+            {canManage ? (
+              <>
+                <p className="text-white font-medium text-lg mb-4">{t('Цомогт зураг алга.')}</p>
+                <button type="button" onClick={() => navigate(`/dashboard/albums/${album.id}/upload`)}
+                  className="inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold px-5 py-3 rounded-xl">
+                  📤 {t('Зураг оруулах')}
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-white font-medium text-lg mb-2">{t('Зураг байхгүй байна')}</p>
+                <p className="text-stone-500 text-sm">{t('Зурагчид одоогоор зураг байршуулаагүй байна.')}</p>
+              </>
+            )}
           </div>
         ) : (
           view === 'small' || delMode ? (
