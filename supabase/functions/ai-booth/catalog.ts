@@ -1,16 +1,17 @@
-// AI каталогийн селфи: төлбөрийн өмнө зөвхөн тамгатай жишээ.
-// HD файл хувийн саванд үлдэнэ. Клиент рүү төлсний дараа л гарна.
+// AI каталогийн селфи: эхлээд төлбөр, дараа нь зураг.
+// Үнэгүй жишээ байхгүй. Gemini зөвхөн төлсөн, ашиглаагүй захиалга дээр дуудагдана.
 //
-//   POST /catalog/preview          селфи + загвар → жишээ (төлбөргүй)
-//   POST /catalog/status           төлөв. preview зөвхөн тамгатай. HD байхгүй.
-//   POST /catalog/invoice          нэвтэрсэн, зөвшөөрсөн → QPay
+//   POST /catalog/preview          татгалзана (402) — хуучин үнэгүй зам
+//   POST /catalog/open             энэ хэрэглэгч + загварын сүүлийн захиалга
+//   POST /catalog/invoice          нэвтэрсэн, зөвшөөрсөн → QPay (зураг үүсгэхгүй)
+//   POST /catalog/status           төлөв. HD холбоос өгөхгүй
 //   POST /catalog/qpay-callback    QPay
+//   POST /catalog/generate         төлсөн захиалга + селфи → HD
 //   POST /catalog/download         төлсний дараа HD-ийн богино холбоос
 
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { buildPrompt, imageSizeFor } from "./prompt.ts";
 import { GeminiError, generateImage, InlineImage } from "./gemini.ts";
-import { PREVIEW_JPEG_QUALITY, PREVIEW_LONG_SIDE, PREVIEW_MAX_BYTES, stampPreview } from "./stamp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,6 +36,7 @@ const MAX_INPUT_BYTES = 8 * 1024 * 1024;
 const PREVIEW_TTL_MS = 2 * 24 * 60 * 60 * 1000;
 const RATE_PER_IP_HOUR = 8;
 const RATE_GLOBAL_HOUR = 120;
+const MAX_GEN_ATTEMPTS = 3;
 const HD_URL_SECONDS = 180;
 
 const db: SupabaseClient = createClient(SUPABASE_URL, SERVICE_KEY, {
@@ -64,7 +66,9 @@ interface CatalogOrder {
   input_path: string;
   hd_path: string;
   preview_path: string;
+  attempts: number;
   error: string;
+  updated_at: string;
   expires_at: string;
 }
 
@@ -81,9 +85,11 @@ interface TemplateRow {
 
 export async function routeCatalog(req: Request, path: string): Promise<Response> {
   try {
-    if (req.method === "POST" && path === "/catalog/preview") return json(await createPreview(req));
+    if (req.method === "POST" && path === "/catalog/preview") return json(await refuseFreePreview());
+    if (req.method === "POST" && path === "/catalog/open") return json(await openOrder(req));
     if (req.method === "POST" && path === "/catalog/status") return json(await catalogStatus(req));
     if (req.method === "POST" && path === "/catalog/invoice") return json(await createInvoice(req));
+    if (req.method === "POST" && path === "/catalog/generate") return json(await generatePaid(req));
     if (req.method === "POST" && path === "/catalog/qpay-callback") {
       const url = new URL(req.url);
       await qpayCallback(url.searchParams.get("order") ?? "", await req.json().catch(() => ({})));
@@ -97,29 +103,71 @@ export async function routeCatalog(req: Request, path: string): Promise<Response
   }
 }
 
-async function createPreview(req: Request) {
-  if (!GEMINI_API_KEY) {
-    throw new HttpError(503, "AI түр ажиллахгүй байна. GEMINI_API_KEY тохируулаагүй.");
-  }
+function refuseFreePreview(): never {
+  throw new HttpError(402, "Эхлээд төлбөр төлнө үү. Үнэгүй жишээ байхгүй.");
+}
+
+async function openOrder(req: Request) {
+  const user = await requireUser(req);
   const body = await readJson(req);
   const templateId = str(body.templateId);
   if (!isUuid(templateId)) throw new HttpError(400, "Загвар олдсонгүй");
+  const existing = await latestFor(user.id, templateId);
+  if (!existing) return { found: false };
+  const fresh = await settleExpiry(await refreshPayment(existing));
+  if (fresh.status === "expired" || fresh.status === "failed") return { found: false };
+  return { found: true, ...orderView(fresh) };
+}
+
+/** Төлсөн, HD хараахан гараагүй захиалга дээр л Gemini дуудна. */
+async function generatePaid(req: Request) {
+  const user = await requireUser(req);
+  const body = await readJson(req);
+  const orderId = str(body.orderId);
+  const templateId = str(body.templateId);
+  if (!isUuid(orderId)) throw new HttpError(404, "Захиалга олдсонгүй");
+  if (!GEMINI_API_KEY) throw new HttpError(503, "AI түр ажиллахгүй байна. GEMINI_API_KEY тохируулаагүй.");
+
+  let order = await loadOrder(orderId);
+  if (order.buyer_id !== user.id) throw new HttpError(404, "Захиалга олдсонгүй");
+  if (templateId && templateId !== order.template_id) throw new HttpError(400, "Загвар таарахгүй байна");
+  order = await refreshPayment(order);
+  if (order.hd_path) throw new HttpError(409, "Энэ төлбөрөөр зураг аль хэдийн үүссэн");
+  if (order.status !== "paid" && order.status !== "processing") {
+    throw new HttpError(402, "Эхлээд төлбөр төлнө үү. Үнэгүй зураг үүсгэхгүй.");
+  }
+  const attempts = order.attempts ?? 0;
+  if (order.status === "paid" && attempts >= MAX_GEN_ATTEMPTS) {
+    throw new HttpError(429, "Энэ төлбөрийн оролдлого дууссан. Дахин төлж шинэ зураг авна уу.");
+  }
 
   const ip = clientIp(req);
-  await assertRateLimit(ip);
   cleanupExpired().catch((e) => console.error("catalog cleanup failed:", e));
-
-  const { data: tpl } = await db.from("ai_templates").select("*").eq("id", templateId).maybeSingle<TemplateRow>();
-  if (!tpl || !tpl.is_active) throw new HttpError(400, "Загвар олдсонгүй");
-
+  await assertGenerateRate(ip, order.id);
   const input = decodeImage(body.image, MAX_INPUT_BYTES, "Зураг");
-  const id = crypto.randomUUID();
-  const accessKey = crypto.randomUUID().replace(/-/g, "");
-  const inputPath = `catalog/${id}/input.${extFor(input.mimeType)}`;
-  let previewPath = "";
+  const nextAttempts = Math.min(MAX_GEN_ATTEMPTS, attempts + (order.status === "processing" ? 0 : 1));
 
+  let lock = db.from("ai_catalog_orders").update({
+    status: "processing",
+    attempts: order.status === "processing" ? attempts : nextAttempts,
+    client_ip: ip,
+    error: "",
+    updated_at: now(),
+  }).eq("id", order.id).eq("hd_path", "");
+  if (order.status === "processing") {
+    lock = lock.eq("status", "processing").lt("updated_at", new Date(Date.now() - 120_000).toISOString());
+  } else {
+    lock = lock.eq("status", "paid").eq("attempts", attempts);
+  }
+  const { data: locked } = await lock.select("id, attempts");
+  if (!locked?.length) throw new HttpError(409, "Зураг үүсч байна, түр хүлээнэ үү");
+  const usedAttempts = Number(locked[0].attempts ?? nextAttempts);
+
+  const inputPath = `catalog/${order.id}/input.${extFor(input.mimeType)}`;
   try {
     await upload(inputPath, input.bytes, input.mimeType);
+    const { data: tpl } = await db.from("ai_templates").select("*").eq("id", order.template_id).maybeSingle<TemplateRow>();
+    if (!tpl) throw new Error("template missing");
 
     const images: InlineImage[] = [{ mimeType: input.mimeType, data: input.base64 }];
     let hasStyleRef = false;
@@ -130,8 +178,6 @@ async function createPreview(req: Request) {
         hasStyleRef = true;
       }
     }
-
-    // Нэг зураг дээрх бүх хүнийг (1–4) үлдээнэ. Хүний тоог тусад нь асуухгүй.
     const prompt = buildPrompt({
       scenePrompt: tpl.scene_prompt,
       peopleCount: null,
@@ -139,7 +185,6 @@ async function createPreview(req: Request) {
       hasStyleRef,
       allowText: tpl.allow_text === true,
     });
-
     let result;
     try {
       result = await generateImage({
@@ -164,127 +209,95 @@ async function createPreview(req: Request) {
 
     const hdBytes = base64ToBytes(result.image.data);
     const hdMime = result.image.mimeType || "image/jpeg";
-    const storedHd = `catalog/${id}/hd.${extFor(hdMime)}`;
+    const storedHd = `catalog/${order.id}/hd.${extFor(hdMime)}`;
     await upload(storedHd, hdBytes, hdMime);
-
-    const previewBytes = await makeStampedPreview(hdBytes);
-    previewPath = `catalog/${id}/preview.jpg`;
-    await upload(previewPath, previewBytes, "image/jpeg");
-
-    const { error } = await db.from("ai_catalog_orders").insert({
-      id,
-      template_id: tpl.id,
-      access_key: accessKey,
-      status: "preview_ready",
-      amount_mnt: CATALOG_PRICE_MNT,
+    const { error } = await db.from("ai_catalog_orders").update({
+      status: "paid",
       input_path: inputPath,
       hd_path: storedHd,
-      preview_path: previewPath,
-      client_ip: ip,
-      expires_at: new Date(Date.now() + PREVIEW_TTL_MS).toISOString(),
-    });
-    if (error) throw new Error(`order insert failed: ${error.message}`);
-
+      error: "",
+      updated_at: now(),
+    }).eq("id", order.id).eq("status", "processing");
+    if (error) throw new Error(`order update failed: ${error.message}`);
     return {
-      orderId: id,
-      key: accessKey,
-      status: "preview_ready",
-      amount: CATALOG_PRICE_MNT,
-      templateId: tpl.id,
-      templateName: tpl.name,
-      preview: `data:image/jpeg;base64,${bytesToBase64(previewBytes)}`,
+      orderId: order.id,
+      status: "ready",
+      hasHd: true,
+      attemptsLeft: 0,
+      templateId: order.template_id,
+      amount: order.amount_mnt,
     };
   } catch (e) {
-    await db.storage.from(BUCKET).remove([inputPath, `catalog/${id}/hd.jpg`, `catalog/${id}/hd.png`, `catalog/${id}/hd.webp`, previewPath].filter(Boolean));
     const msg = e instanceof Error ? e.message : String(e);
-    console.error("catalog preview failed:", msg);
-    if (e instanceof HttpError) throw e;
-    throw new HttpError(502, friendlyError(msg));
+    console.error("catalog generate failed:", msg);
+    const terminal = usedAttempts >= MAX_GEN_ATTEMPTS;
+    await db.from("ai_catalog_orders").update({
+      status: terminal ? "failed" : "paid",
+      attempts: usedAttempts,
+      error: msg.slice(0, 1000),
+      updated_at: now(),
+    }).eq("id", order.id).eq("status", "processing");
+    const left = Math.max(0, MAX_GEN_ATTEMPTS - usedAttempts);
+    if (terminal) throw new HttpError(429, "Энэ төлбөрийн оролдлого дууссан. Дахин төлж шинэ зураг авна уу.");
+    throw new HttpError(502, `${friendlyError(msg)} Үлдсэн оролдлого: ${left}.`);
   }
-}
-
-/** HD-г хэзээ ч буцаахгүй. Зөвхөн аль хэдийн тамгатай preview.jpg. */
-async function makeStampedPreview(hdBytes: Uint8Array): Promise<Uint8Array> {
-  // Зөвхөн каталогийн жишээнд. Амжилтгүй бол арга хэмжээний бүүт хэвээр ажиллана.
-  const { Image } = await import("npm:imagescript@1.2.17");
-  const img = await Image.decode(hdBytes);
-  const long = Math.max(img.width, img.height);
-  const scale = Math.min(1, PREVIEW_LONG_SIDE / long);
-  const w = Math.max(1, Math.round(img.width * scale));
-  const h = Math.max(1, Math.round(img.height * scale));
-  if (scale < 1) img.resize(w, h);
-  if (Math.max(img.width, img.height) > PREVIEW_LONG_SIDE + 2) {
-    throw new HttpError(500, "Жишээ зураг үүсгэж чадсангүй");
-  }
-  stampPreview(img.bitmap, img.width, img.height);
-  let quality = PREVIEW_JPEG_QUALITY;
-  let jpeg = await img.encodeJPEG(quality);
-  while (jpeg.byteLength > PREVIEW_MAX_BYTES && quality > 18) {
-    quality -= 6;
-    jpeg = await img.encodeJPEG(quality);
-  }
-  if (jpeg.byteLength > PREVIEW_MAX_BYTES) {
-    throw new HttpError(500, "Жишээ зураг үүсгэж чадсангүй");
-  }
-  return jpeg;
 }
 
 async function catalogStatus(req: Request) {
   const body = await readJson(req);
   const order = await loadAuthorized(str(body.orderId), str(body.key), req, false);
   const fresh = await settleExpiry(await refreshPayment(order));
-  const includePreview = body.includePreview !== false;
-  const out: Record<string, unknown> = {
-    orderId: fresh.id,
-    status: fresh.status,
-    amount: fresh.amount_mnt,
-    templateId: fresh.template_id,
+  return {
+    ...orderView(fresh),
     templateName: await templateName(fresh.template_id),
     expiresAt: fresh.expires_at,
-    invoiceId: fresh.qpay_invoice_id || '',
+    ...(fresh.status === "failed" && fresh.error ? { error: friendlyError(fresh.error) } : {}),
   };
-  if (fresh.status === "pending_payment") {
-    out.qrImage = fresh.qpay_qr_image;
-    out.qrText = fresh.qpay_qr_text;
-    out.urls = Array.isArray(fresh.qpay_urls) ? fresh.qpay_urls : [];
-  }
-  if (includePreview && fresh.preview_path && fresh.status !== "expired") {
-    out.preview = await previewDataUrl(fresh.preview_path);
-  }
-  if (fresh.status === "failed" && fresh.error) out.error = friendlyError(fresh.error);
-  return out;
 }
 
 async function createInvoice(req: Request) {
   const body = await readJson(req);
   if (body.licenseAccepted !== true) throw new HttpError(400, "Нөхцөлийг зөвшөөрч тэмдэглэнэ үү");
-  const user = await userFromRequest(req);
-  if (!user) throw new HttpError(401, "Нэвтэрнэ үү");
-  const { data: profile } = await db.from("users").select("id").eq("id", user.id).maybeSingle();
-  if (!profile) throw new HttpError(400, "Бүртгэл дутуу байна. Дахин нэвтэрнэ үү.");
+  const user = await requireUser(req);
+  const templateId = str(body.templateId);
+  if (!isUuid(templateId)) throw new HttpError(400, "Загвар олдсонгүй");
+  const { data: tpl } = await db.from("ai_templates").select("id, name, is_active").eq("id", templateId).maybeSingle();
+  if (!tpl || !tpl.is_active) throw new HttpError(400, "Загвар олдсонгүй");
 
-  let order = await loadAuthorized(str(body.orderId), str(body.key), req, true);
-  order = await settleExpiry(await refreshPayment(order));
-  if (order.status === "expired") throw new HttpError(410, "Жишээ зургийн хугацаа дууссан. Дахин селфи авна уу.");
-  if (order.status === "paid") return { status: "paid", amount: order.amount_mnt, invoiceId: order.qpay_invoice_id };
-  if (order.status !== "preview_ready" && order.status !== "pending_payment") {
-    throw new HttpError(409, "Энэ зургийг төлөх боломжгүй");
-  }
-  if (new Date(order.expires_at).getTime() < Date.now() && order.status !== "pending_payment") {
-    throw new HttpError(410, "Жишээ зургийн хугацаа дууссан. Дахин селфи авна уу.");
-  }
-
-  if (order.status === "pending_payment" && order.qpay_invoice_id && order.qpay_qr_image) {
-    await db.from("ai_catalog_orders").update({
-      buyer_id: user.id,
-      buyer_email: user.email,
-      license_accepted_at: now(),
-      updated_at: now(),
-    }).eq("id", order.id);
-    return invoicePayload(order);
+  const existing = await latestFor(user.id, templateId);
+  if (existing) {
+    const fresh = await settleExpiry(await refreshPayment(existing));
+    if (fresh.status === "paid" && fresh.hd_path && body.another !== true) {
+      return { ...orderView(fresh), alreadyDone: true };
+    }
+    if (fresh.status === "paid" && !fresh.hd_path && (fresh.attempts ?? 0) < MAX_GEN_ATTEMPTS) {
+      return orderView(fresh);
+    }
+    if (fresh.status === "processing") return orderView(fresh);
+    if (fresh.status === "pending_payment" && fresh.qpay_invoice_id && fresh.qpay_qr_image) {
+      return { ...invoicePayload(fresh), ...orderView(fresh), status: "pending_payment" };
+    }
   }
 
-  const name = await templateName(order.template_id);
+  const id = crypto.randomUUID();
+  const accessKey = crypto.randomUUID().replace(/-/g, "");
+  const { error: insErr } = await db.from("ai_catalog_orders").insert({
+    id,
+    template_id: templateId,
+    access_key: accessKey,
+    status: "pending_payment",
+    amount_mnt: CATALOG_PRICE_MNT,
+    buyer_id: user.id,
+    buyer_email: user.email,
+    license_accepted_at: now(),
+    client_ip: clientIp(req),
+    attempts: 0,
+    expires_at: new Date(Date.now() + PREVIEW_TTL_MS).toISOString(),
+  });
+  if (insErr) throw new Error(`order insert failed: ${insErr.message}`);
+
+  const order = await loadOrder(id);
+  const name = String(tpl.name ?? "AI зураг");
   let invoice;
   try {
     const token = await qpayToken();
@@ -296,6 +309,7 @@ async function createInvoice(req: Request) {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("catalog QPay invoice error:", msg);
+    await db.from("ai_catalog_orders").update({ status: "expired", error: msg.slice(0, 300), updated_at: now() }).eq("id", order.id);
     throw new HttpError(502, "QPay нэхэмжлэх үүсгэж чадсангүй. Дахин оролдоно уу.");
   }
 
@@ -311,12 +325,15 @@ async function createInvoice(req: Request) {
     qpay_urls: invoice.urls ?? [],
     updated_at: now(),
   };
-  const { error } = await db.from("ai_catalog_orders").update(patch).eq("id", order.id).in("status", ["preview_ready", "pending_payment"]);
+  const { error } = await db.from("ai_catalog_orders").update(patch).eq("id", order.id).eq("status", "pending_payment");
   if (error) throw new Error(`invoice update failed: ${error.message}`);
-  return invoicePayload({ ...order, ...patch, amount_mnt: order.amount_mnt });
+  const saved = { ...order, ...patch, amount_mnt: order.amount_mnt, attempts: order.attempts ?? 0 };
+  return { ...invoicePayload(saved), ...orderView(saved), status: "pending_payment" };
 }
 
 function invoicePayload(order: {
+  id?: string;
+  access_key?: string;
   amount_mnt: number;
   qpay_invoice_id: string;
   qpay_qr_image: string;
@@ -325,6 +342,8 @@ function invoicePayload(order: {
 }) {
   return {
     status: "pending_payment",
+    orderId: order.id ?? "",
+    key: order.access_key ?? "",
     amount: order.amount_mnt,
     invoiceId: order.qpay_invoice_id,
     qrImage: order.qpay_qr_image,
@@ -333,14 +352,50 @@ function invoicePayload(order: {
   };
 }
 
+function orderView(order: CatalogOrder) {
+  const attempts = order.attempts ?? 0;
+  const hasHd = !!order.hd_path;
+  return {
+    orderId: order.id,
+    key: order.access_key,
+    status: hasHd ? "ready" : order.status,
+    amount: order.amount_mnt,
+    templateId: order.template_id,
+    hasHd,
+    attemptsLeft: hasHd ? 0 : Math.max(0, MAX_GEN_ATTEMPTS - attempts),
+    invoiceId: order.qpay_invoice_id || "",
+    qrImage: order.status === "pending_payment" ? order.qpay_qr_image : "",
+    qrText: order.status === "pending_payment" ? order.qpay_qr_text : "",
+    urls: order.status === "pending_payment" && Array.isArray(order.qpay_urls) ? order.qpay_urls : [],
+  };
+}
+
+async function latestFor(userId: string, templateId: string): Promise<CatalogOrder | null> {
+  const { data } = await db.from("ai_catalog_orders").select("*")
+    .eq("buyer_id", userId)
+    .eq("template_id", templateId)
+    .in("status", ["pending_payment", "paid", "processing"])
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<CatalogOrder>();
+  return data ?? null;
+}
+
+async function requireUser(req: Request): Promise<{ id: string; email: string }> {
+  const user = await userFromRequest(req);
+  if (!user) throw new HttpError(401, "Нэвтэрнэ үү");
+  const { data: profile } = await db.from("users").select("id").eq("id", user.id).maybeSingle();
+  if (!profile) throw new HttpError(400, "Бүртгэл дутуу байна. Дахин нэвтэрнэ үү.");
+  return user;
+}
+
 async function downloadHd(req: Request) {
   const body = await readJson(req);
   const order = await loadAuthorized(str(body.orderId), str(body.key), req, false);
   const fresh = await refreshPayment(order);
-  if (!fresh.paid_at && fresh.status !== "paid") throw new HttpError(402, "Төлбөр хараахан төлөгдөөгүй байна");
-  if (fresh.status === "expired" || new Date(fresh.expires_at).getTime() < Date.now() || !fresh.hd_path) {
-    throw new HttpError(410, "Татах хугацаа дууссан");
-  }
+  if (fresh.status !== "paid" || !fresh.paid_at) throw new HttpError(402, "Төлбөр хараахан төлөгдөөгүй байна");
+  if (!fresh.hd_path) throw new HttpError(409, "Зураг хараахан бэлэн болоогүй байна");
+  if (new Date(fresh.expires_at).getTime() < Date.now()) throw new HttpError(410, "Татах хугацаа дууссан");
   const downloadUrl = await signedUrl(fresh.hd_path, HD_URL_SECONDS);
   return { downloadUrl, filename: hdFilename(fresh.hd_path) };
 }
@@ -435,23 +490,15 @@ async function cleanupExpired() {
   for (const row of (rows ?? []) as CatalogOrder[]) await expireOrder(row);
 }
 
-async function assertRateLimit(ip: string) {
+async function assertGenerateRate(ip: string, orderId: string) {
   const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const [{ count: mine }, { count: all }] = await Promise.all([
-    db.from("ai_catalog_orders").select("id", { count: "exact", head: true }).eq("client_ip", ip).gte("created_at", since),
-    db.from("ai_catalog_orders").select("id", { count: "exact", head: true }).gte("created_at", since),
+    db.from("ai_catalog_orders").select("id", { count: "exact", head: true }).eq("client_ip", ip).gt("attempts", 0).gte("updated_at", since).neq("id", orderId),
+    db.from("ai_catalog_orders").select("id", { count: "exact", head: true }).gt("attempts", 0).gte("updated_at", since).neq("id", orderId),
   ]);
   if ((mine ?? 0) >= RATE_PER_IP_HOUR || (all ?? 0) >= RATE_GLOBAL_HOUR) {
     throw new HttpError(429, "Богино хугацаанд хэт олон зураг үүсгэлээ. Түр хүлээгээд дахин оролдоно уу.");
   }
-}
-
-async function previewDataUrl(path: string): Promise<string> {
-  const { data, error } = await db.storage.from(BUCKET).download(path);
-  if (error || !data) throw new HttpError(404, "Жишээ зураг олдсонгүй");
-  const bytes = new Uint8Array(await data.arrayBuffer());
-  if (bytes.byteLength > PREVIEW_MAX_BYTES) throw new HttpError(500, "Жишээ зураг олдсонгүй");
-  return `data:image/jpeg;base64,${bytesToBase64(bytes)}`;
 }
 
 async function templateName(id: string): Promise<string> {

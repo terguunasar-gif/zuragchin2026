@@ -10,9 +10,9 @@
 //   POST /finalize                   лого давхарласан эцсийн зургийг хадгалах
 //   GET  /result/:resultToken        үр дүнгийн линк (зөвхөн тэр нэг зураг/видео)
 //   POST /claim                      видеоны зургийг төлбөрийн дараа авах
-//   POST /catalog/preview            каталогийн селфи → тамгатай жишээ (төлбөрийн өмнө)
-//   POST /catalog/status             жишээ/төлөв. HD холбоос өгөхгүй
-//   POST /catalog/invoice            нэвтэрсний дараа QPay
+//   POST /catalog/preview            үнэгүй жишээг татгалзана
+//   POST /catalog/invoice            нэвтэрсний дараа QPay (селфийн өмнө)
+//   POST /catalog/generate           төлсөн захиалга дээр л зураг үүсгэнэ
 //   POST /catalog/download           төлсний дараа HD
 //
 // «Хөдөлгөөнт видео» (update-63): finalize-ийн дараа AI зурагт тохирох хөдөлгөөнийг Gemini сонгож,
