@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   Camera, LogOut, User, Plus, Image, Clock,
   CheckCircle2, FolderOpen, ChevronRight,
@@ -39,6 +39,7 @@ interface Album {
 export default function DashboardPage() {
   const { profile, signOut, refreshProfile } = useAuth();
   const navigate = useNavigate();
+  const { albumId: focusAlbumId } = useParams<{ albumId?: string }>();
   // Цомгоос «Нэвтэрч зураг оруулах» дарсан бол нэвтэрсний дараа тэр цомог руу буцаана
   useEffect(() => {
     let next = '';
@@ -91,11 +92,17 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!profile) return;
     loadWalletBalance();
-    // hasRole-г шууд profile.role-оос шалгана — isOrganizer derived variable байна
+    // Цомгийн жагсаалт эзэмшигчийн эрхээс хамаарахгүй — зурагчин, худалдан авагч ч өөрийн цомгоо харна.
+    loadOwnedAlbums();
     const roles: string[] = profile.role ?? [];
-    if (roles.includes('organizer')) { loadOrganizerAlbums(); loadPendingCount(); }
+    if (roles.includes('organizer')) loadPendingCount();
     if (roles.includes('organizer') || roles.includes('photographer')) loadPrintRequestCount();
   }, [profile]);
+
+  useEffect(() => {
+    if (!focusAlbumId || albums.length === 0) return;
+    document.getElementById(`album-card-${focusAlbumId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [focusAlbumId, albums]);
 
   useEffect(() => {
     function onClickOutside(e: MouseEvent) {
@@ -107,7 +114,7 @@ export default function DashboardPage() {
     return () => document.removeEventListener('mousedown', onClickOutside);
   }, []);
 
-  async function loadOrganizerAlbums() {
+  async function loadOwnedAlbums() {
     const uid = profile!.id;
     // update-93: устгагдсан (нуугдсан) цомгийг харуулахгүй. deleted_at багана байхгүй бол шүүлтгүйгээр.
     let hideDeleted = true;
@@ -125,7 +132,7 @@ export default function DashboardPage() {
     if (error) ({ data, error } = await q('id, name, title, event_date, status, created_at, expires_at, files_purged_at'));
     // Хугацааны багана байхгүй (SQL ажиллуулаагүй) үед хуучин хэлбэрээр
     if (error) ({ data, error } = await q('id, name, title, event_date, status, created_at'));
-    if (error) console.error('loadOrganizerAlbums:', error);
+    if (error) console.error('loadOwnedAlbums:', error);
     setAlbums((data ?? []) as unknown as Album[]);
   }
 
@@ -358,6 +365,7 @@ export default function DashboardPage() {
           )}
           {activeRole === 'photographer' && isPhotographer && (
             <>
+              <StatCard icon={<FolderOpen className="w-5 h-5 text-amber-400" />} label="Нийт цомог" value={albums.length} onClick={() => document.getElementById('my-albums')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
               <StatCard icon={<Image className="w-5 h-5 text-blue-400" />} label="Зарагдсан зураг" value={photographerSum.soldCount} />
               <StatCard icon={<Printer className="w-5 h-5 text-amber-400" />} label="Угаалгах захиалга (хүлээлгэж өгөөгүй)" value={photographerSum.openPrints} onClick={() => showPrintOrders()} />
               <StatCard icon={<CheckCircle2 className="w-5 h-5 text-green-400" />} label="Нийт орлого" value={`₮${photographerSum.myEarnings.toLocaleString()}`} onClick={scrollToSales} />
@@ -390,9 +398,9 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* ── ORGANIZER: Album list ── */}
-        {activeRole === 'organizer' && isOrganizer && (
-          <div className="mt-8">
+        {/* Эзэмшигчийн цомгууд — зохион байгуулагч, зурагчин, эсвэл цомогтой дурын эрх */}
+        {(activeRole === 'organizer' || activeRole === 'photographer' || albums.length > 0 || !!focusAlbumId) && (
+          <div id="my-albums" className="mt-8">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-white font-semibold text-lg">Миний цомгууд</h2>
               <button onClick={() => navigate('/dashboard/albums/create')}
@@ -407,7 +415,7 @@ export default function DashboardPage() {
                   <FolderOpen className="w-7 h-7 text-amber-400" />
                 </div>
                 <p className="text-white font-medium mb-1">Цомог байхгүй байна</p>
-                <p className="text-stone-500 text-sm mb-4">Шинэ цомог үүсгэж зурагчидтай хуваалцаарай.</p>
+                <p className="text-stone-500 text-sm mb-4">Үүсгэсэн цомог — төлбөр хүлээгдэж буй ч — энд харагдана.</p>
                 <button onClick={() => navigate('/dashboard/albums/create')}
                   className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-stone-950 font-semibold px-5 py-2.5 rounded-xl text-sm">
                   <Plus className="w-4 h-4" />Цомог үүсгэх
@@ -416,12 +424,16 @@ export default function DashboardPage() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {albums.map(album => {
-                  const st = statusLabel[album.status] ?? statusLabel.draft;
+                  const needsPackage = !!album.is_free && !album.free_activated;
+                  const st = needsPackage
+                    ? { label: 'Багц сонгоно', color: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30' }
+                    : (statusLabel[album.status] ?? statusLabel.draft);
                   const displayName = album.title || album.name || '—';
                   return (
                     <div key={album.id}
-                      className="bg-white/5 border border-white/10 hover:border-amber-500/30 rounded-2xl p-5 transition-all group cursor-pointer"
-                      onClick={() => navigate(`/dashboard/albums/${album.id}`)}>
+                      id={`album-card-${album.id}`}
+                      className={`bg-white/5 border hover:border-amber-500/30 rounded-2xl p-5 transition-all group cursor-pointer ${focusAlbumId === album.id ? 'border-amber-400 ring-2 ring-amber-400/60' : 'border-white/10'}`}
+                      onClick={() => navigate(needsPackage ? `/dashboard/albums/${album.id}/activate` : `/dashboard/albums/${album.id}`)}>
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div className="w-10 h-10 bg-amber-500/10 rounded-xl flex items-center justify-center flex-shrink-0">
                           <Camera className="w-5 h-5 text-amber-400" />
@@ -598,7 +610,7 @@ export default function DashboardPage() {
             <h3 className="text-white font-semibold text-lg pr-8">Цомгийн хугацаа сунгах</h3>
             <p className="text-stone-400 text-sm mb-4 truncate">{extendModal.name}</p>
             <ExtendAlbumForm albumId={extendModal.id} defaultName={profile?.name ?? ''}
-              onExtended={() => { setExtendModal(null); loadOrganizerAlbums(); }} />
+              onExtended={() => { setExtendModal(null); loadOwnedAlbums(); }} />
             <p className="text-stone-500 text-[11px] mt-3 text-center">Үлдсэн хоног дээр нэмэгдэнэ.</p>
           </div>
         </div>
