@@ -1,3 +1,5 @@
+import { canvasToJpeg, decodeScaled, releaseCanvas } from './imageMemory';
+
 export type WatermarkPosition =
   | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | 'center'
   | 'top-center' | 'middle-left' | 'middle-right' | 'bottom-center';
@@ -74,13 +76,20 @@ export async function applyWatermark(
   sourceFile: File,
   opts: WatermarkOptions,
 ): Promise<Blob> {
-  const img = await loadImage(sourceFile);
+  // Бүтэн зургийг задлахгүй: maxSize хүртэл ImageBitmap-аар жижигрүүлж, дуусаад шууд суллана.
+  const decoded = await decodeScaled(sourceFile, opts.maxSize, 'high');
   const canvas = document.createElement('canvas');
-  const scale = opts.maxSize ? Math.min(1, opts.maxSize / Math.max(img.naturalWidth, img.naturalHeight)) : 1;
-  canvas.width = Math.round(img.naturalWidth * scale);
-  canvas.height = Math.round(img.naturalHeight * scale);
-  const ctx = canvas.getContext('2d')!;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  canvas.width = Math.max(1, decoded.width);
+  canvas.height = Math.max(1, decoded.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    decoded.close();
+    releaseCanvas(canvas);
+    throw new Error('Canvas unsupported');
+  }
+  try {
+  ctx.drawImage(decoded.source, 0, 0, canvas.width, canvas.height);
+  decoded.close();
   // Цомог үүсгэгчийн лого/текстийн эзэлсэн хэсэг — сайтын тэмдгийг эдгээртэй давхцуулахгүй
   const occupied: Rect[] = [];
   const strength = normalizeStrength(opts.strength);
@@ -135,13 +144,11 @@ export async function applyWatermark(
   if (opts.protect && opts.type !== 'none' && !opts.brandOnly) applyProtection(ctx, canvas.width, canvas.height, strength);
   if (opts.siteBadge !== false) applySiteBadge(ctx, canvas.width, canvas.height, occupied);
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      blob => (blob ? resolve(blob) : reject(new Error('Canvas toBlob failed'))),
-      'image/jpeg',
-      opts.quality ?? 0.88,
-    );
-  });
+  return await canvasToJpeg(canvas, opts.quality ?? 0.88);
+  } finally {
+    decoded.close();
+    releaseCanvas(canvas);
+  }
 }
 
 // ── Булангийн байршилд нэг текст ─────────────────────────────────────────────
@@ -447,15 +454,6 @@ async function applyImageWatermarkTiled(
 }
 
 // ── Image loaders ─────────────────────────────────────────────────────────────
-function loadImage(file: File): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload  = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = reject;
-    img.src     = url;
-  });
-}
 
 const imgCache = new Map<string, Promise<HTMLImageElement>>();
 async function loadImageFromUrl(url: string): Promise<HTMLImageElement> {

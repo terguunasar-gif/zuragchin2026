@@ -9,7 +9,9 @@ import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { applyWatermark, makeSalePreview, WatermarkPosition } from '../../lib/watermark';
 import { IMMUTABLE_CACHE, isThumbSqlMissing, makeThumb, uploadThumb } from '../../lib/thumbs';
-import { albumFaceSearchEnabled, fileToImage, scanAndSavePhoto } from '../../lib/faceSearch';
+import { albumFaceSearchEnabled, enqueueFaceScan, openFaceSource, scanAndSavePhoto } from '../../lib/faceSearch';
+import { makeGridPreviewUrl } from '../../lib/imageMemory';
+import { matchResume, parseResume, rememberResume, runPool, UPLOAD_CONCURRENCY, type ResumeFile } from '../../lib/uploadSession';
 import BrandMark from '../../components/BrandMark';
 import CameraInboxPanel from '../../components/CameraInboxPanel';
 import LocalFolderPanel from '../../components/LocalFolderPanel';
@@ -43,7 +45,10 @@ type UploadStatus = 'idle' | 'processing' | 'uploading' | 'done' | 'error';
 
 interface FileEntry {
   id: string;
-  file: File;
+  /** Орсон эсвэл алгассан файлын байтыг хадгалахгүй */
+  file: File | null;
+  name: string;
+  size: number;
   previewUrl: string;
   status: UploadStatus;
   progress: number;
@@ -51,6 +56,19 @@ interface FileEntry {
   printPrices: PrintPrices;
   /** Энэ цомогт ижил нэртэй зураг аль хэдийн байна */
   dupInAlbum?: boolean;
+  /** Дахин ачаалсны дараа аль хэдийн орсон тул алгассан */
+  alreadyUploaded?: boolean;
+}
+
+const resumeKey = (albumId: string) => `zm_upload_done_${albumId}`;
+function loadResumeList(albumId: string): ResumeFile[] {
+  try { return parseResume(sessionStorage.getItem(resumeKey(albumId))); } catch { return []; }
+}
+function saveUploaded(albumId: string, file: File) {
+  try {
+    const next = rememberResume(loadResumeList(albumId), file);
+    sessionStorage.setItem(resumeKey(albumId), JSON.stringify(next));
+  } catch { /* sessionStorage дүүрсэн бол алгасна — цомгийн нэрээр дахин танина */ }
 }
 
 const defaultPrintPrices = (): PrintPrices =>
@@ -153,6 +171,53 @@ export default function PhotoUploadPage() {
   }
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const albumIdRef = useRef(albumId);
+  albumIdRef.current = albumId;
+  const liveIdsRef = useRef(new Set<string>());
+  const previewUrlsRef = useRef(new Map<string, string>());
+  const thumbQueueRef = useRef<{ id: string; file: File }[]>([]);
+  const thumbActiveRef = useRef(0);
+  const thumbPausedRef = useRef(false);
+  const thumbEpochRef = useRef(0);
+
+  const pumpThumbs = useCallback(() => {
+    if (thumbPausedRef.current) return;
+    while (thumbActiveRef.current < UPLOAD_CONCURRENCY && thumbQueueRef.current.length) {
+      const job = thumbQueueRef.current.shift()!;
+      const epoch = thumbEpochRef.current;
+      thumbActiveRef.current += 1;
+      makeGridPreviewUrl(job.file)
+        .then(url => {
+          if (epoch !== thumbEpochRef.current || !liveIdsRef.current.has(job.id)) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          const prevUrl = previewUrlsRef.current.get(job.id);
+          if (prevUrl && prevUrl !== url) URL.revokeObjectURL(prevUrl);
+          previewUrlsRef.current.set(job.id, url);
+          setFiles(prev => prev.some(f => f.id === job.id)
+            ? prev.map(f => f.id === job.id ? { ...f, previewUrl: url } : f)
+            : prev);
+        })
+        .catch(() => { /* жижиг зураггүйгээр нэрээр харагдана */ })
+        .finally(() => {
+          thumbActiveRef.current -= 1;
+          if (epoch === thumbEpochRef.current) pumpThumbs();
+        });
+    }
+  }, []);
+
+  useEffect(() => () => {
+    thumbEpochRef.current += 1;
+    previewUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
+    previewUrlsRef.current.clear();
+  }, []);
+
+  function revokePreview(id: string) {
+    const url = previewUrlsRef.current.get(id);
+    if (url) URL.revokeObjectURL(url);
+    previewUrlsRef.current.delete(id);
+  }
 
   useEffect(() => {
     if (!albumId || !profile) return;
@@ -240,7 +305,16 @@ export default function PhotoUploadPage() {
           setFolderCounts(counts);
           setFreeUsed(nonAi);
           setNamesReady(true);
-          setFiles(prev => prev.map(f => ({ ...f, dupInAlbum: f.status === 'idle' && next.has(f.file.name.toLowerCase()) })));
+          const resumeOn = loadResumeList(album.id).length > 0;
+          setFiles(prev => prev.map(f => {
+            const dup = next.has(f.name.toLowerCase());
+            // Дахин ачаалсан багц: цомогт нэр нь байгаа файлыг дахин задлахгүй, байршуулахгүй.
+            if (resumeOn && f.status === 'idle' && f.file && dup) {
+              thumbQueueRef.current = thumbQueueRef.current.filter(j => j.id !== f.id);
+              return { ...f, file: null, status: 'done', progress: 100, alreadyUploaded: true, dupInAlbum: true };
+            }
+            return { ...f, dupInAlbum: f.status === 'idle' ? dup : f.dupInAlbum };
+          }));
         }
       }
     })();
@@ -258,24 +332,46 @@ export default function PhotoUploadPage() {
       return true;
     });
     if (skipped) setSkippedDup(n => n + skipped);
-    const entries: FileEntry[] = valid.map(f => ({
-      id: crypto.randomUUID(),
-      file: f,
-      previewUrl: URL.createObjectURL(f),
-      status: 'idle',
-      progress: 0,
-      errorMsg: '',
-      printPrices: defaultPrintPrices(),
-      dupInAlbum: existingNamesRef.current.has(f.name.toLowerCase()),
-    }));
+    const aid = albumIdRef.current;
+    const resumeList = aid ? loadResumeList(aid) : [];
+    const resumeOn = resumeList.length > 0;
+    const thumbs: { id: string; file: File }[] = [];
+    const entries: FileEntry[] = valid.map(f => {
+      const id = crypto.randomUUID();
+      const dupInAlbum = existingNamesRef.current.has(f.name.toLowerCase());
+      // Бүтэн зургийн object URL үүсгэхгүй — хэдэн зуун <img> бүтэн JPEG задлаад санах ой дүүргэдэг.
+      const already = matchResume(resumeList, f) || (resumeOn && dupInAlbum);
+      liveIdsRef.current.add(id);
+      if (already) {
+        return {
+          id, file: null, name: f.name, size: f.size, previewUrl: '',
+          status: 'done', progress: 100, errorMsg: '', printPrices: defaultPrintPrices(),
+          dupInAlbum: true, alreadyUploaded: true,
+        };
+      }
+      thumbs.push({ id, file: f });
+      return {
+        id, file: f, name: f.name, size: f.size, previewUrl: '',
+        status: 'idle', progress: 0, errorMsg: '', printPrices: defaultPrintPrices(),
+        dupInAlbum,
+      };
+    });
     setFiles(prev => [...prev, ...entries]);
+    if (thumbs.length) {
+      thumbQueueRef.current.push(...thumbs);
+      pumpThumbs();
+    }
   }
 
   function removeFiles(ids: Set<string>) {
+    ids.forEach(id => {
+      liveIdsRef.current.delete(id);
+      revokePreview(id);
+    });
+    thumbQueueRef.current = thumbQueueRef.current.filter(j => !ids.has(j.id));
     setFiles(prev => {
       prev.filter(e => ids.has(e.id)).forEach(e => {
-        URL.revokeObjectURL(e.previewUrl);
-        queueKeysRef.current.delete(`${e.file.name.toLowerCase()}|${e.file.size}`);
+        queueKeysRef.current.delete(`${e.name.toLowerCase()}|${e.size}`);
       });
       return prev.filter(e => !ids.has(e.id));
     });
@@ -288,9 +384,13 @@ export default function PhotoUploadPage() {
   const addMoreRef = useRef<HTMLInputElement>(null);
   function resetQueue() {
     // Дөнгөж оруулсан зургууд одоо цомогт байгаа — дахин сонговол давхардал гэж тэмдэглэнэ
-    const done = files.filter(e => e.status === 'done');
-    done.forEach(e => existingNamesRef.current.add(e.file.name.toLowerCase()));
-    files.forEach(e => URL.revokeObjectURL(e.previewUrl));
+    const done = files.filter(e => e.status === 'done' && !e.alreadyUploaded);
+    done.forEach(e => existingNamesRef.current.add(e.name.toLowerCase()));
+    thumbEpochRef.current += 1;
+    thumbQueueRef.current = [];
+    liveIdsRef.current = new Set();
+    previewUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
+    previewUrlsRef.current.clear();
     if (done.length) setFolderCounts(c => ({ ...c, [folderId || '']: (c[folderId || ''] ?? 0) + done.length }));
     setFiles([]); queueKeysRef.current = new Set(); setChecked(new Set()); setSkippedDup(0); setUploadStarted(false); setSuccessCount(0);
   }
@@ -349,7 +449,7 @@ export default function PhotoUploadPage() {
     // «Үнэгүй хуваалцах» цомогт усан тэмдэг тавихгүй (зочид эх зургийг үнэгүй татна)
     // Үнэгүй цомог: зохион байгуулагчийн лого / мэндчилгээг (булангийн давхарга) эх зурагт ч, preview-д ч суулгана
     const brand = album.is_free && hasBrandLayers(album);
-    let originalBlob: Blob = file;
+    let originalBlob: Blob | null = file;
     let compressed = false;
     if (brand) {
       originalBlob = await applyWatermark(file, { type: 'layers', value: album.watermark_value, position: album.watermark_position, brandOnly: true, keepTiled: true, quality: ORIGINAL_QUALITY, maxSize: ORIGINAL_MAX_EDGE });
@@ -364,7 +464,7 @@ export default function PhotoUploadPage() {
         if (album.is_free || c.size < file.size) { originalBlob = c; compressed = true; }
       } catch { /* шахаж чадаагүй бол эх файлаар нь */ }
     }
-    const previewBlob = album.is_free
+    let previewBlob: Blob | null = album.is_free
       ? await applyWatermark(file, brand
           ? { type: 'layers', value: album.watermark_value, position: album.watermark_position, brandOnly: true, keepTiled: true, maxSize: 1600 }
           : { type: 'none', value: '', position: album.watermark_position, maxSize: 1600 })
@@ -379,9 +479,11 @@ export default function PhotoUploadPage() {
 
     onProgress(30, 'uploading');
 
+    if (!originalBlob || !previewBlob) throw new Error('Зураг боловсруулагдаагүй');
     const { error: origErr } = await supabase.storage
       .from('photos-original')
       .upload(originalPath, originalBlob, { contentType: compressed ? 'image/jpeg' : file.type, upsert: false });
+    originalBlob = null;
     if (origErr) throw new Error(origErr.message);
 
     onProgress(60);
@@ -395,6 +497,7 @@ export default function PhotoUploadPage() {
     let thumb: { path: string; url: string } | null = null;
     try { thumb = await uploadThumb(await makeThumb(previewBlob), profile.id, album.id); }
     catch (e) { console.warn('thumb failed', e); }
+    previewBlob = null;
 
     onProgress(85);
 
@@ -439,11 +542,16 @@ export default function PhotoUploadPage() {
       throw new Error(dbErr.message);
     }
 
-    // Царайгаар хайх асаалттай бол царайны хээг тооцоолно (алдаа гарвал байршуулалтад нөлөөлөхгүй)
+    // Царай: бүтэн зураг биш, 1600px хүртэл жижигрүүлж, нэг нэгээр нь (багц зэрэгцүүлэхгүй).
     if (faceEnabled && inserted?.id) {
+      const photoId = inserted.id;
       try {
         onProgress(92);
-        await scanAndSavePhoto(inserted.id, await fileToImage(file));
+        await enqueueFaceScan(async () => {
+          const src = await openFaceSource(file, 1600);
+          try { await scanAndSavePhoto(photoId, src.canvas); }
+          finally { src.close(); }
+        });
       } catch (e) {
         console.warn('Face scan failed', e);
       }
@@ -466,7 +574,8 @@ export default function PhotoUploadPage() {
   async function uploadAll() {
     if (!album || !profile || files.length === 0) return;
     setUploadStarted(true);
-    let succeeded = 0;
+    thumbPausedRef.current = true;
+    let succeeded = files.filter(f => f.status === 'done' && !f.alreadyUploaded).length;
 
     // Идэвхжсэн «үнэгүй хуваалцах» цомгийн багцын хязгаар
     let remaining = Infinity;
@@ -481,31 +590,50 @@ export default function PhotoUploadPage() {
       remaining = Math.max(0, album.photo_limit - (count ?? 0));
     }
 
-    for (const entry of files) {
-      if (entry.status === 'done') { succeeded++; continue; }
-      if (remaining <= 0) {
-        setFileStatus(entry.id, {
-          status: 'error',
-          errorMsg: album.is_free
-            ? `Багцын хязгаар (${album.photo_limit} зураг) хүрсэн. Илүү том багц авна уу.`
-            : `Таны зургийн хязгаар (${quotaLimit.toLocaleString()} зураг) дүүрсэн. Нэмэлт багц аваад дахин оролдоно уу.`,
-        });
-        continue;
-      }
-      setFileStatus(entry.id, { status: 'processing', progress: 0 });
+    const resumeOn = loadResumeList(album.id).length > 0;
+    const pending = files.filter(f => f.status !== 'done' && f.file);
 
-      try {
-        await processAndUpload(entry.file, entry.printPrices, (progress, status) =>
-          setFileStatus(entry.id, status ? { status, progress } : { progress }));
-        setFileStatus(entry.id, { status: 'done', progress: 100 });
-        existingNamesRef.current.add(entry.file.name.toLowerCase());
-        succeeded++;
-        remaining--;
-      } catch (err) {
-        if (err instanceof QuotaExceededError) remaining = 0;
-        const msg = err instanceof Error ? err.message : 'Upload failed';
-        setFileStatus(entry.id, { status: 'error', errorMsg: msg });
-      }
+    try {
+      // Нэг үед 3 зураг: тамга/canvas зэрэгцэн хэдэн зуугаар үүсэхгүй.
+      await runPool(pending, UPLOAD_CONCURRENCY, async (entry) => {
+        const file = entry.file;
+        if (!file) return;
+        // Дарааллын хуулбар файл руу заахаа болино. Алдаа гарвал буцааж тавина.
+        entry.file = null;
+        if (resumeOn && existingNamesRef.current.has(entry.name.toLowerCase())) {
+          setFileStatus(entry.id, { status: 'done', progress: 100, file: null, alreadyUploaded: true, dupInAlbum: true, errorMsg: '' });
+          return;
+        }
+        if (remaining <= 0) {
+          entry.file = file;
+          setFileStatus(entry.id, {
+            status: 'error',
+            file,
+            errorMsg: album.is_free
+              ? `Багцын хязгаар (${album.photo_limit} зураг) хүрсэн. Илүү том багц авна уу.`
+              : `Таны зургийн хязгаар (${quotaLimit.toLocaleString()} зураг) дүүрсэн. Нэмэлт багц аваад дахин оролдоно уу.`,
+          });
+          return;
+        }
+        remaining -= 1;
+        setFileStatus(entry.id, { status: 'processing', progress: 0, file: null });
+        try {
+          await processAndUpload(file, entry.printPrices, (progress, status) =>
+            setFileStatus(entry.id, status ? { status, progress } : { progress }));
+          setFileStatus(entry.id, { status: 'done', progress: 100, file: null });
+          saveUploaded(album.id, file);
+          existingNamesRef.current.add(entry.name.toLowerCase());
+          succeeded += 1;
+        } catch (err) {
+          if (err instanceof QuotaExceededError) remaining = 0;
+          const msg = err instanceof Error ? err.message : 'Upload failed';
+          entry.file = file;
+          setFileStatus(entry.id, { status: 'error', errorMsg: msg, file });
+        }
+      });
+    } finally {
+      thumbPausedRef.current = false;
+      pumpThumbs();
     }
     setSuccessCount(succeeded);
     if (!album.is_free) loadQuota(album.id);
@@ -664,6 +792,13 @@ export default function PhotoUploadPage() {
           </div>
         )}
 
+        {allDone && successCount === 0 && files.some(f => f.alreadyUploaded) && (
+          <div className="mb-6 bg-white/5 border border-white/10 rounded-2xl p-5">
+            <p className="text-white font-semibold">Сонгосон зургууд аль хэдийн энэ цомогт орсон</p>
+            <p className="text-stone-400 text-sm mt-0.5">Дахин байршуулаагүй. Шинэ зураг нэмбэл үргэлжлүүлнэ.</p>
+          </div>
+        )}
+
         {allDone && successCount > 0 && (
           <div className="mb-6 bg-green-500/10 border border-green-500/20 rounded-2xl p-5 flex items-start gap-4">
             <div className="w-10 h-10 bg-green-500/15 rounded-xl flex items-center justify-center flex-shrink-0">
@@ -672,7 +807,11 @@ export default function PhotoUploadPage() {
             <div className="flex-1">
               <p className="text-green-400 font-semibold">{successCount} зураг амжилттай оруулагдлаа</p>
               <p className="text-stone-400 text-sm mt-0.5">
-                {successCount === files.length ? 'Бүх зураг амжилттай байршлаа.' : `${files.length - successCount} зурагт алдаа гарлаа.`}
+                {[
+                  files.some(f => f.status === 'error') ? `${files.filter(f => f.status === 'error').length} зурагт алдаа гарлаа.` : '',
+                  files.some(f => f.alreadyUploaded) ? `${files.filter(f => f.alreadyUploaded).length} зураг аль хэдийн орсон тул алгассан.` : '',
+                  !files.some(f => f.status === 'error') && !files.some(f => f.alreadyUploaded) ? 'Бүх зураг амжилттай байршлаа.' : '',
+                ].filter(Boolean).join(' ')}
               </p>
             </div>
             <div className="flex flex-wrap gap-2 justify-end">
@@ -859,7 +998,7 @@ export default function PhotoUploadPage() {
               const left = Math.max(0, quota.quota - quota.used);
               const pending = files.filter(f => f.status === 'idle');
               const over = Math.max(0, pending.length - left);
-              const overBytes = pending.slice(left).reduce((n, f) => n + f.file.size, 0);
+              const overBytes = pending.slice(left).reduce((n, f) => n + f.size, 0);
               const pct = Math.min(100, Math.round((quota.used / Math.max(1, quota.quota)) * 100));
               return (
                 <div className={`rounded-2xl p-5 border ${over > 0 ? 'bg-amber-500/10 border-amber-500/40' : 'bg-white/5 border-white/10'}`}>
@@ -946,7 +1085,10 @@ export default function PhotoUploadPage() {
                 <StatusRow label="Дараалалд" value={files.filter(f => f.status === 'idle').length} color="text-stone-300" />
                 <StatusRow label="Боловсруулж байна" value={files.filter(f => f.status === 'processing').length} color="text-amber-400" />
                 <StatusRow label="Байршуулж байна" value={files.filter(f => f.status === 'uploading').length} color="text-blue-400" />
-                <StatusRow label="Дууссан" value={files.filter(f => f.status === 'done').length} color="text-green-400" />
+                <StatusRow label="Дууссан" value={files.filter(f => f.status === 'done' && !f.alreadyUploaded).length} color="text-green-400" />
+                {files.some(f => f.alreadyUploaded) && (
+                  <StatusRow label="Аль хэдийн орсон" value={files.filter(f => f.alreadyUploaded).length} color="text-stone-300" />
+                )}
                 <StatusRow label="Алдаа" value={files.filter(f => f.status === 'error').length} color="text-red-400" />
               </div>
             )}
@@ -993,7 +1135,13 @@ function FileCard({ entry, uploadStarted, priceExpanded, onTogglePrices, onRemov
   return (
     <div className={`bg-white/5 border rounded-xl overflow-hidden ${checked ? 'border-red-400/70' : entry.dupInAlbum && !uploadStarted ? 'border-amber-500/60' : 'border-white/10'}`}>
       <div className="relative aspect-square">
-        <img src={entry.previewUrl} alt={entry.file.name} className={`w-full h-full object-cover ${checked ? 'opacity-60' : ''}`} />
+        {entry.previewUrl ? (
+          <img src={entry.previewUrl} alt={entry.name} decoding="async" className={`w-full h-full object-cover ${checked ? 'opacity-60' : ''}`} />
+        ) : (
+          <div className="w-full h-full bg-stone-900 flex items-center justify-center">
+            {entry.status === 'idle' && entry.file ? <Loader2 className="w-5 h-5 text-stone-600 animate-spin" /> : null}
+          </div>
+        )}
         {!uploadStarted && (
           <button onClick={onCheck} aria-label="Сонгох"
             className={`absolute top-1.5 left-1.5 w-6 h-6 rounded-md border-2 flex items-center justify-center ${checked ? 'bg-red-500 border-red-500' : 'bg-stone-950/60 border-white/70'}`}>
@@ -1031,8 +1179,8 @@ function FileCard({ entry, uploadStarted, priceExpanded, onTogglePrices, onRemov
         <div className={`absolute bottom-1.5 left-1.5 w-2 h-2 rounded-full ${statusColor[entry.status]}`} />
       </div>
       <div className="p-2">
-        <p className="text-stone-300 text-xs truncate">{entry.file.name}</p>
-        <p className="text-stone-600 text-xs">{(entry.file.size / 1024 / 1024).toFixed(1)} MB</p>
+        <p className="text-stone-300 text-xs truncate">{entry.name}</p>
+        <p className="text-stone-600 text-xs">{(entry.size / 1024 / 1024).toFixed(1)} MB</p>
         {!uploadStarted && (
           <button onClick={onTogglePrices} className="mt-2 w-full flex items-center justify-between text-xs text-stone-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-lg px-2.5 py-1.5 transition-colors">
             <span className="flex items-center gap-1.5"><Tag className="w-3 h-3" />Хэвлэх үнэ</span>

@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { isMissingColumnError } from './albumLink';
+import { canvasToJpeg, decodeScaled, releaseCanvas } from './imageMemory';
 
 /**
  * Цомгийн сүлжээнд харуулах жижиг хувилбар.
@@ -10,43 +11,21 @@ const THUMB_QUALITY = 0.72;
 /** Файлын нэр UUID тул агуулга хэзээ ч өөрчлөгдөхгүй → хөтөч 1 жил cache хийнэ */
 export const IMMUTABLE_CACHE = '31536000';
 
-async function decode(blob: Blob): Promise<{ src: CanvasImageSource; w: number; h: number; close: () => void }> {
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const bmp = await createImageBitmap(blob);
-      return { src: bmp, w: bmp.width, h: bmp.height, close: () => bmp.close() };
-    } catch { /* хуучин Safari — доорх аргаар */ }
-  }
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error('Зургийг уншиж чадсангүй'));
-      i.src = url;
-    });
-    return { src: img, w: img.naturalWidth, h: img.naturalHeight, close: () => URL.revokeObjectURL(url) };
-  } catch (e) {
-    URL.revokeObjectURL(url);
-    throw e;
-  }
-}
-
-/** Зургийг THUMB_EDGE хүртэл жижигрүүлж JPEG болгоно */
+/** Зургийг THUMB_EDGE хүртэл жижигрүүлж JPEG болгоно. Bitmap болон canvas-ыг шууд суллана. */
 export async function makeThumb(blob: Blob): Promise<Blob> {
-  const img = await decode(blob);
+  const img = await decodeScaled(blob, THUMB_EDGE, 'high');
+  const canvas = document.createElement('canvas');
   try {
-    const scale = Math.min(1, THUMB_EDGE / Math.max(img.w, img.h));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.w * scale));
-    canvas.height = Math.max(1, Math.round(img.h * scale));
-    const ctx = canvas.getContext('2d')!;
+    canvas.width = Math.max(1, img.width);
+    canvas.height = Math.max(1, img.height);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unsupported');
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img.src, 0, 0, canvas.width, canvas.height);
-    return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Canvas toBlob failed'))), 'image/jpeg', THUMB_QUALITY));
+    ctx.drawImage(img.source, 0, 0, canvas.width, canvas.height);
+    return await canvasToJpeg(canvas, THUMB_QUALITY);
   } finally {
     img.close();
+    releaseCanvas(canvas);
   }
 }
 
