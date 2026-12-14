@@ -45,8 +45,8 @@ function init(): Promise<string> {
 
 type Req = { id: number; kind: 'warm' | 'selfie' | 'photos'; image?: ImageData };
 
-self.onmessage = async (e: MessageEvent<Req>) => {
-  const { id, kind, image } = e.data;
+async function handle(req: Req): Promise<void> {
+  const { id, kind, image } = req;
   try {
     const backend = await init();
     if (kind === 'warm' || !image) { self.postMessage({ id, faces: [], backend }); return; }
@@ -75,4 +75,11 @@ self.onmessage = async (e: MessageEvent<Req>) => {
   } catch (err) {
     self.postMessage({ id, error: err instanceof Error ? err.message : String(err) });
   }
+}
+
+// Нэг зураг дууссаны дараа л дараагийг нь уншина — tensor зэрэгцэн хуримтлагдахгүй.
+let chain: Promise<void> = Promise.resolve();
+self.onmessage = (e: MessageEvent<Req>) => {
+  const req = e.data;
+  chain = chain.then(() => handle(req), () => handle(req));
 };

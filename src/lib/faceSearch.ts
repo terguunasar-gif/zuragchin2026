@@ -3,6 +3,7 @@
 // Номын сан (~1.3MB) болон загварууд (~7–12MB) хэрэгтэй үед л ачаалагдана.
 
 import { supabase, publicDb } from './supabase';
+import { decodeScaled, releaseCanvas } from './imageMemory';
 
 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
 
@@ -63,13 +64,19 @@ function getWorker(): Worker | null {
 
 function toImageData(el: Drawable, max: number): ImageData {
   const { w, h } = sizeOf(el);
-  const scale = Math.min(1, max / Math.max(w, h));
+  const scale = Math.min(1, max / Math.max(w, h, 1));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(w * scale));
   c.height = Math.max(1, Math.round(h * scale));
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    releaseCanvas(c);
+    throw new Error('Canvas unsupported');
+  }
   ctx.drawImage(el, 0, 0, c.width, c.height);
-  return ctx.getImageData(0, 0, c.width, c.height);
+  const data = ctx.getImageData(0, 0, c.width, c.height);
+  releaseCanvas(c);
+  return data;
 }
 
 function inWorker(kind: 'warm' | 'selfie' | 'photos', image?: ImageData): Promise<WorkerFace[]> | null {
@@ -168,20 +175,25 @@ async function facesInPhotoMain(el: Drawable): Promise<FoundFace[]> {
   const faceapi = await loadFaceModels('photos');
   await breathe();
   const input = downscale(el);
-  const { w, h } = sizeOf(input as Drawable);
-  const results = await faceapi
-    .detectAllFaces(input as HTMLCanvasElement, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5, maxResults: 60 }))
-    .withFaceLandmarks()
-    .withFaceDescriptors();
-  return results
-    .filter(r => r.detection.box.width >= 36 && r.detection.box.height >= 36)
-    .map(r => ({
-      d: Array.from(r.descriptor).map(v => Math.round(v * 1e5) / 1e5),
-      b: {
-        x: +(r.detection.box.x / w).toFixed(4), y: +(r.detection.box.y / h).toFixed(4),
-        w: +(r.detection.box.width / w).toFixed(4), h: +(r.detection.box.height / h).toFixed(4),
-      },
-    }));
+  const owned = input instanceof HTMLCanvasElement && input !== el ? input : null;
+  try {
+    const { w, h } = sizeOf(input as Drawable);
+    const results = await faceapi
+      .detectAllFaces(input as HTMLCanvasElement, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5, maxResults: 60 }))
+      .withFaceLandmarks()
+      .withFaceDescriptors();
+    return results
+      .filter(r => r.detection.box.width >= 36 && r.detection.box.height >= 36)
+      .map(r => ({
+        d: Array.from(r.descriptor).map(v => Math.round(v * 1e5) / 1e5),
+        b: {
+          x: +(r.detection.box.x / w).toFixed(4), y: +(r.detection.box.y / h).toFixed(4),
+          w: +(r.detection.box.width / w).toFixed(4), h: +(r.detection.box.height / h).toFixed(4),
+        },
+      }));
+  } finally {
+    if (owned) releaseCanvas(owned);
+  }
 }
 
 /** Selfie-ээс хамгийн том нэг царайны хээ. Олдохгүй бол null.
@@ -235,7 +247,46 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 
 export async function fileToImage(file: File): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file);
-  try { return await loadImage(url); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  try { return await loadImage(url); } finally { URL.revokeObjectURL(url); }
+}
+
+/** Царай танилт нэг нэгээрээ — олон зураг зэрэг tensor/canvas барихгүй. */
+let faceTail: Promise<void> = Promise.resolve();
+export function enqueueFaceScan<T>(task: () => Promise<T>): Promise<T> {
+  const run = faceTail.then(task, task);
+  faceTail = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+/**
+ * Царайнд бүтэн зураг хэрэггүй. createImageBitmap resize-оор maxEdge хүртэл жижигрүүлсэн canvas.
+ * Дуудагч close() дуудна.
+ */
+export async function openFaceSource(blob: Blob, maxEdge = 1600): Promise<{ canvas: HTMLCanvasElement; close: () => void }> {
+  const decoded = await decodeScaled(blob, maxEdge, 'medium');
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, decoded.width);
+  canvas.height = Math.max(1, decoded.height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) {
+    decoded.close();
+    releaseCanvas(canvas);
+    throw new Error('Canvas unsupported');
+  }
+  try {
+    ctx.drawImage(decoded.source, 0, 0);
+  } finally {
+    decoded.close();
+  }
+  let closed = false;
+  return {
+    canvas,
+    close: () => {
+      if (closed) return;
+      closed = true;
+      releaseCanvas(canvas);
+    },
+  };
 }
 
 /** Зургийн царайг тооцоолж серверт хадгална. Хадгалсан царайны тоог буцаана. */
@@ -247,15 +298,21 @@ export async function scanAndSavePhoto(photoId: string, el: Drawable): Promise<n
 }
 
 /** Боломжтой бол усан тэмдэггүй эх зургаас (илүү нарийвчлалтай), эс бөгөөс preview-ээс уншуулна */
+async function scanImageUrl(photoId: string, url: string): Promise<number> {
+  const img = await loadImage(url);
+  try { return await scanAndSavePhoto(photoId, img); }
+  finally { img.src = ''; }
+}
+
 export async function scanStoredPhoto(photo: { id: string; preview_url: string; original_url?: string | null }): Promise<number> {
   if (photo.original_url) {
     try {
       const path = photo.original_url.replace(/^photos-original\//, '');
       const { data } = await supabase.storage.from('photos-original').createSignedUrl(path, 300);
-      if (data?.signedUrl) return await scanAndSavePhoto(photo.id, await loadImage(data.signedUrl));
+      if (data?.signedUrl) return await scanImageUrl(photo.id, data.signedUrl);
     } catch { /* эх зураг унших эрхгүй бол preview ашиглана */ }
   }
-  return scanAndSavePhoto(photo.id, await loadImage(photo.preview_url));
+  return scanImageUrl(photo.id, photo.preview_url);
 }
 
 /** Тохирлын босго: бага = илүү хатуу. 0.58 нь бодит selfie ↔ арга хэмжээний зураг харьцуулалтад тохиромжтой. */
