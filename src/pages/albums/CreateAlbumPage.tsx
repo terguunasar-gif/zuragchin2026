@@ -795,7 +795,7 @@ export default function CreateAlbumPage() {
 
       {successData && (
         <SuccessModal shareLink={successData.shareLink} copied={copied} onCopy={copyLink} onDownloadQR={downloadQR}
-          onGoToAlbum={() => navigate(`/dashboard/albums/${successData.albumId}`)} onClose={() => navigate('/dashboard')} />
+          onGoToAlbum={() => navigate(`/album/${successData.albumId}`)} onClose={() => navigate('/dashboard')} />
       )}
     </div>
   );
