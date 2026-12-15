@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
+import CreatorEarnings from '../../components/CreatorEarnings';
 
 interface WalletData {
   pending_balance: number;
@@ -85,6 +86,7 @@ export default function WalletTab() {
   const [payoutError, setPayoutError] = useState('');
   const [payoutSubmitting, setPayoutSubmitting] = useState(false);
   const [payoutSuccess, setPayoutSuccess] = useState(false);
+  const [earnTick, setEarnTick] = useState(0);
   const [MIN_PAYOUT, setMinPayout] = useState(DEFAULT_MIN_PAYOUT);
 
   useEffect(() => { if (profile) load(); }, [profile]);
@@ -151,6 +153,7 @@ export default function WalletTab() {
       setPayoutSuccess(true);
       setShowPayoutForm(false);
       setPayoutAmount('');
+      setEarnTick(t => t + 1);
       await load();
     }
     setPayoutSubmitting(false);
@@ -172,8 +175,8 @@ export default function WalletTab() {
       {/* ── Balance cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <BalanceCard
-          label="Татах боломжтой"
-          sublabel="Таны данс руу шилжүүлэх боломжтой дүн"
+          label="Таны татан авах боломжтой дүн"
+          sublabel="Түрийвч · хүлээгдэж буй + тооцоологдсон"
           value={available}
           iconBg="bg-green-500/10"
           iconColor="text-green-400"
@@ -189,14 +192,16 @@ export default function WalletTab() {
           icon={<Clock className="w-5 h-5" />}
         />
         <BalanceCard
-          label="Нийт орлого"
-          sublabel="Total earned"
+          label="Нийт орсон"
+          sublabel="Шимтгэл хассан, бүх цаг үе"
           value={wallet?.total_earned ?? 0}
           iconBg="bg-blue-500/10"
           iconColor="text-blue-400"
           icon={<TrendingUp className="w-5 h-5" />}
         />
       </div>
+
+      <CreatorEarnings reloadToken={earnTick} showPayoutLink={false} />
 
       {/* ── Payout section ── */}
       <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">

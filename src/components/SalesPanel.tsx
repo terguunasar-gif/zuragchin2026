@@ -5,6 +5,7 @@ import type { PhotoAdjust } from '../lib/photoAdjust';
 import { supabase } from '../lib/supabase';
 import { printPurchase, PrintJobResult } from '../lib/printPhoto';
 import { reloadIfOutdated } from '../lib/appVersion';
+import { QPAY_FEE_RATE } from '../lib/saleFees';
 
 // Зурагчин (өөрийн зураг) болон зохион байгуулагч (өөрийн цомог)-ийн борлуулалт,
 // угаалгах захиалгын жагсаалт. Мэдээллийг my_sales() RPC-ээс авна.
@@ -321,7 +322,7 @@ export default function SalesPanel({
 /** Нэг борлуулалтын мөнгө хэнд хэд очсон */
 function SplitLine({ r }: { r: SaleRow }) {
   const gross = Number(r.gross_amount) || 0;
-  const qpay = Math.round(gross * 0.01);
+  const qpay = Math.round(gross * QPAY_FEE_RATE);
   const photographer = Number(r.photographer_amount) || 0;
   const owner = Number(r.owner_amount) || 0;
   const platform = Math.max(0, gross - qpay - photographer - owner);

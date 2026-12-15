@@ -15,6 +15,7 @@ import BuyerPurchases, { useBuyerPurchases } from '../components/BuyerPurchases'
 import { fetchPublicAlbums, PublicAlbum } from '../lib/listing';
 import PublicAlbumCard from '../components/PublicAlbumCard';
 import SalesPanel, { useMySales, summarize } from '../components/SalesPanel';
+import CreatorEarnings from '../components/CreatorEarnings';
 import BrandMark from '../components/BrandMark';
 import AlbumLockPanel from '../components/AlbumLockPanel';
 import GuestPhotosPanel from '../components/GuestPhotosPanel';
@@ -306,7 +307,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-6 py-10">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10">
         {/* Header */}
         <div className="flex items-start justify-between mb-8 gap-4 flex-wrap">
           <div>
@@ -369,7 +370,7 @@ export default function DashboardPage() {
               <StatCard icon={<Image className="w-5 h-5 text-blue-400" />} label="Зарагдсан зураг" value={photographerSum.soldCount} />
               <StatCard icon={<Printer className="w-5 h-5 text-amber-400" />} label="Угаалгах захиалга (хүлээлгэж өгөөгүй)" value={photographerSum.openPrints} onClick={() => showPrintOrders()} />
               <StatCard icon={<CheckCircle2 className="w-5 h-5 text-green-400" />} label="Нийт орлого" value={`₮${photographerSum.myEarnings.toLocaleString()}`} onClick={scrollToSales} />
-              <StatCard icon={<Clock className="w-5 h-5 text-amber-400" />} label="Татах боломжтой · Мөнгө татах →" value={walletStr} onClick={() => navigate('/dashboard/wallet')} />
+              <StatCard icon={<Clock className="w-5 h-5 text-amber-400" />} label="Таны татан авах боломжтой дүн" value={walletStr} onClick={() => navigate('/dashboard/wallet')} />
               {printReqCount !== null && (
                 <StatCard icon={<Printer className="w-5 h-5 text-amber-400" />} label="Угаалгах хүсэлт (шинэ)" value={printReqCount} onClick={() => navigate('/dashboard/print-requests')} />
               )}
@@ -384,7 +385,7 @@ export default function DashboardPage() {
               <StatCard icon={<Printer className="w-5 h-5 text-amber-400" />} label="Угаалгах захиалга (хүлээлгэж өгөөгүй)" value={organizerSum.openPrints} onClick={() => showPrintOrders()} />
               <StatCard icon={<Users className="w-5 h-5 text-blue-400" />} label="Хүлээгдэж буй хүсэлт" value={pendingCount} onClick={() => navigate('/dashboard/requests')} />
               <StatCard icon={<CheckCircle2 className="w-5 h-5 text-green-400" />} label="Миний хувь" value={`₮${organizerSum.myEarnings.toLocaleString()}`} onClick={scrollToSales} />
-              <StatCard icon={<Clock className="w-5 h-5 text-amber-400" />} label="Татах боломжтой · Мөнгө татах →" value={walletStr} onClick={() => navigate('/dashboard/wallet')} />
+              <StatCard icon={<Clock className="w-5 h-5 text-amber-400" />} label="Таны татан авах боломжтой дүн" value={walletStr} onClick={() => navigate('/dashboard/wallet')} />
               {printReqCount !== null && (
                 <StatCard icon={<Printer className="w-5 h-5 text-amber-400" />} label="Угаалгах хүсэлт (шинэ)" value={printReqCount} onClick={() => navigate('/dashboard/print-requests')} />
               )}
@@ -400,7 +401,9 @@ export default function DashboardPage() {
 
         {/* Эзэмшигчийн цомгууд — зохион байгуулагч, зурагчин, эсвэл цомогтой дурын эрх */}
         {(activeRole === 'organizer' || activeRole === 'photographer' || albums.length > 0 || !!focusAlbumId) && (
-          <div id="my-albums" className="mt-8">
+          <div id="my-albums" className="mt-8 space-y-8">
+            <CreatorEarnings hideWhenEmpty />
+            <div>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-white font-semibold text-lg">Миний цомгууд</h2>
               <button onClick={() => navigate('/dashboard/albums/create')}
@@ -564,6 +567,7 @@ export default function DashboardPage() {
                 })}
               </div>
             )}
+            </div>
           </div>
         )}
 

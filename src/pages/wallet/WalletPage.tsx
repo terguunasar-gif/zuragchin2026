@@ -14,7 +14,7 @@ export default function WalletPage() {
           <p className="text-white font-bold">Миний түрийвч · Мөнгө татах</p>
         </div>
       </header>
-      <main className="max-w-4xl mx-auto px-6 py-8">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
         <WalletTab />
       </main>
     </div>

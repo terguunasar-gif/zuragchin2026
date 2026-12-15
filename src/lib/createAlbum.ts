@@ -2,8 +2,7 @@ import { supabase } from './supabase';
 import { isMissingColumnError } from './albumLink';
 import { defaultPrintDeadlineIso } from './printDeadline';
 
-const QPAY_FEE = 0.01;
-const PLATFORM_FEE = 0.03;
+import { PLATFORM_FEE_RATE, QPAY_FEE_RATE } from './saleFees';
 
 export interface AlbumInsertRow {
   id: string;
@@ -47,7 +46,7 @@ export async function insertAlbum(row: AlbumInsertRow, photographerIds: string[]
 }
 
 export function ownedCommission(): number {
-  return 1 - QPAY_FEE - PLATFORM_FEE;
+  return 1 - QPAY_FEE_RATE - PLATFORM_FEE_RATE;
 }
 
 export function watermarkValue(isFree: boolean): { value: string; position: string } {

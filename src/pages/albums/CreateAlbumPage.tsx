@@ -16,6 +16,7 @@ import BrandMark from '../../components/BrandMark';
 import PrintDeadlineField from '../../components/PrintDeadlineField';
 import { dateInputToDeadlineIso, deadlineDateInput, defaultPrintDeadlineIso } from '../../lib/printDeadline';
 import { insertAlbum } from '../../lib/createAlbum';
+import { PLATFORM_FEE_RATE as PLATFORM_FEE, QPAY_FEE_RATE as QPAY_FEE } from '../../lib/saleFees';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type WatermarkType = 'text' | 'image' | 'tiled-text';
@@ -77,8 +78,6 @@ const OVERLAY_CLASS: Record<WatermarkPosition, string> = {
   'bottom-right':  'bottom-2 right-2',
 };
 
-const QPAY_FEE = 0.01;
-const PLATFORM_FEE = 0.03;
 const OWNER_COMMISSION_OWNED = 1 - QPAY_FEE - PLATFORM_FEE;
 
 const PREVIEW_IMAGE = 'https://images.pexels.com/photos/1190298/pexels-photo-1190298.jpeg?auto=compress&cs=tinysrgb&w=600&h=400&fit=crop';
