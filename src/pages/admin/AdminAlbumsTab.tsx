@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FolderOpen, ExternalLink, Search, CalendarPlus, X, Loader2, MonitorPlay, Images, Printer } from 'lucide-react';
 import { readAutoPrintAlbums, saveAutoPrintAlbums } from '../../lib/autoPrintAlbums';
 import { Link } from 'react-router-dom';
 import { fetchAllPages } from '../../lib/fetchAll';
 import { supabase } from '../../lib/supabase';
 import AlbumLogoFixPanel from './AlbumLogoFixPanel';
+import { FeeLines, FeeSummaryCards } from '../../components/FeeBreakdown';
+import {
+  FeeTotals, PLATFORM_FEE_RATE, QPAY_FEE_RATE, addFees, addSale, emptyFees, feePercentLabel,
+  payoutBuckets, sumWithdrawable,
+} from '../../lib/saleFees';
 
 interface AdminAlbum {
   id: string;
@@ -17,8 +22,7 @@ interface AdminAlbum {
   owner_name: string;
   owner_email: string;
   photo_count: number;
-  total_sales: number;
-  total_revenue: number;
+  fees: FeeTotals;
   expires_at: string | null;
   files_purged_at: string | null;
   listed_until: string | null;
@@ -43,6 +47,9 @@ export default function AdminAlbumsTab() {
   const [autoPrint, setAutoPrint] = useState<Set<string>>(new Set());
   const [apBusy, setApBusy] = useState<string | null>(null);
   const [apErr, setApErr] = useState('');
+  const [paidOut, setPaidOut] = useState(0);
+  const [pendingPayout, setPendingPayout] = useState(0);
+  const [walletLeft, setWalletLeft] = useState(0);
 
   useEffect(() => { load(); readAutoPrintAlbums().then(setAutoPrint).catch(() => {}); }, []);
 
@@ -94,10 +101,14 @@ export default function AdminAlbumsTab() {
     // Batch: photo counts + purchase stats per album
     const albumIds = albumsData.map(a => a.id);
 
-    const [photosRes, purchasesRes] = await Promise.all([
+    const [photosRes, purchasesRes, payoutRes, walletRes] = await Promise.all([
       // 1000-аас олон мөр: хуудаслан бүгдийг уншина (Supabase max_rows)
       fetchAllPages((from, to) => supabase.from('photo_uploads').select('album_id').in('album_id', albumIds).order('id').range(from, to), 200000),
-      fetchAllPages((from, to) => supabase.from('purchases').select('album_id,gross_amount').eq('payment_status', 'paid').in('album_id', albumIds).order('id').range(from, to), 200000),
+      albumIds.length
+        ? fetchAllPages((from, to) => supabase.from('purchases').select('album_id,gross_amount,qpay_fee_amount,platform_fee_amount,owner_amount,photographer_pool_amount,photographer_id').eq('payment_status', 'paid').in('album_id', albumIds).order('id').range(from, to), 200000)
+        : Promise.resolve({ data: [], error: null }),
+      fetchAllPages((from, to) => supabase.from('payout_requests').select('amount,status').order('id').range(from, to)),
+      fetchAllPages((from, to) => supabase.from('wallets').select('user_id,pending_balance,settled_balance').order('user_id').range(from, to)),
     ]);
 
     const photoCountMap: Record<string, number> = {};
@@ -105,12 +116,26 @@ export default function AdminAlbumsTab() {
       photoCountMap[p.album_id] = (photoCountMap[p.album_id] ?? 0) + 1;
     }
 
-    const salesMap: Record<string, { count: number; revenue: number }> = {};
+    const ownerByAlbum: Record<string, string> = {};
+    for (const a of albumsData) ownerByAlbum[a.id] = a.owner_id;
+
+    const feeByAlbum: Record<string, FeeTotals> = {};
     for (const p of purchasesRes.data ?? []) {
-      if (!salesMap[p.album_id]) salesMap[p.album_id] = { count: 0, revenue: 0 };
-      salesMap[p.album_id].count++;
-      salesMap[p.album_id].revenue += Number(p.gross_amount);
+      const cur = feeByAlbum[p.album_id] ?? emptyFees();
+      feeByAlbum[p.album_id] = addSale(cur, {
+        gross: Number(p.gross_amount),
+        qpay: Number(p.qpay_fee_amount),
+        platform: Number(p.platform_fee_amount),
+        owner: Number(p.owner_amount),
+        photographerPool: Number(p.photographer_pool_amount),
+        photographerIsOwner: !!p.photographer_id && p.photographer_id === ownerByAlbum[p.album_id],
+      }, 'photographer');
     }
+
+    const buckets = payoutBuckets((payoutRes.data ?? []) as { amount: number; status: string }[]);
+    setPaidOut(buckets.paid);
+    setPendingPayout(buckets.pending);
+    setWalletLeft(sumWithdrawable((walletRes.data ?? []) as { pending_balance: number; settled_balance: number }[]));
 
     const enriched: AdminAlbum[] = albumsData.map(a => ({
       id: a.id,
@@ -123,8 +148,7 @@ export default function AdminAlbumsTab() {
       owner_name: (a.users as { name: string; email: string } | null)?.name ?? '—',
       owner_email: (a.users as { name: string; email: string } | null)?.email ?? '',
       photo_count: photoCountMap[a.id] ?? 0,
-      total_sales: salesMap[a.id]?.count ?? 0,
-      total_revenue: salesMap[a.id]?.revenue ?? 0,
+      fees: feeByAlbum[a.id] ?? emptyFees(),
       expires_at: a.expires_at ?? null,
       files_purged_at: a.files_purged_at ?? null,
       listed_until: a.listed_until ?? null,
@@ -135,6 +159,8 @@ export default function AdminAlbumsTab() {
     setFiltered(enriched);
     setLoading(false);
   }
+
+  const feeTotals = useMemo(() => albums.reduce((s, a) => addFees(s, a.fees), emptyFees()), [albums]);
 
   if (loading) {
     return (
@@ -159,7 +185,7 @@ export default function AdminAlbumsTab() {
             className="w-full bg-white/5 border border-white/10 text-white placeholder-stone-600 rounded-xl pl-9 pr-4 py-2.5 text-sm outline-none focus:border-amber-500/50 transition-colors"
           />
         </div>
-        <div className="flex gap-1 bg-white/5 border border-white/10 rounded-xl p-1">
+        <div className="flex gap-1 bg-white/5 border border-white/10 rounded-xl p-1 overflow-x-auto max-w-full">
           {['all', 'active', 'draft', 'closed', 'listed'].map(s => (
             <button
               key={s}
@@ -198,8 +224,56 @@ export default function AdminAlbumsTab() {
         })}
       </div>
 
-      {/* Table */}
-      <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
+      <section className="space-y-2">
+        <div>
+          <h2 className="text-white font-semibold">Бүх цомгийн борлуулалт</h2>
+          <p className="text-stone-500 text-xs mt-1 leading-relaxed">
+            Энгийн зурагт сайтын шимтгэл {feePercentLabel(PLATFORM_FEE_RATE)}, QPay {feePercentLabel(QPAY_FEE_RATE)} хасагдаж,
+            үлдсэн дүн зурагчны түрийвч рүү орно. Цомгийн эзэн өөрөө зурагчин бол «Зурагчинд шилжүүлэх» нь түүний татах дүн.
+            Мөнгө татах хүсэлт шимтгэлийг дахин хасдаггүй.
+          </p>
+        </div>
+        <FeeSummaryCards
+          totals={feeTotals}
+          netLabel="Зурагчинд шилжүүлэх"
+          netValue={feeTotals.toPerson}
+          paidOut={paidOut}
+          pendingPayout={pendingPayout}
+          walletLeft={walletLeft}
+        />
+      </section>
+
+      {/* Утас: карт */}
+      <div className="space-y-3 md:hidden">
+        {filtered.length === 0 ? (
+          <p className="text-center text-stone-500 text-sm py-8">Цомог олдсонгүй.</p>
+        ) : filtered.map(a => (
+          <article key={a.id} className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-white font-medium truncate">{a.name}</p>
+                <p className="text-stone-500 text-xs truncate">{a.owner_name} · {a.photo_count} зураг · {a.fees.sales} борлуулалт</p>
+              </div>
+              <span className={`text-xs font-semibold border px-2.5 py-0.5 rounded-full capitalize flex-shrink-0 ${STATUS_CFG[a.status] ?? STATUS_CFG.draft}`}>
+                {a.status}
+              </span>
+            </div>
+            <FeeLines fees={a.fees} netLabel="Зурагчинд шилжүүлэх" otherLabel="Цомгийн эзэнд" />
+            <ExpiryCell expiresAt={a.expires_at} purgedAt={a.files_purged_at} />
+            <ListingCell album={a} onChange={hidden => setAlbums(prev => prev.map(x => (x.id === a.id ? { ...x, listing_hidden: hidden } : x)))} />
+            <AlbumActions
+              album={a}
+              autoPrint={autoPrint}
+              busy={apBusy === a.id}
+              onToggle={() => toggleAutoPrint(a.id)}
+              onExtend={() => setExtending(a)}
+            />
+          </article>
+        ))}
+      </div>
+
+      {/* Компьютер: хүснэгт */}
+      <div className="hidden md:block bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -211,7 +285,7 @@ export default function AdminAlbumsTab() {
                 <th className="text-left px-4 py-3 text-stone-500 font-medium text-xs uppercase tracking-wider">Нүүр хуудас</th>
                 <th className="text-right px-4 py-3 text-stone-500 font-medium text-xs uppercase tracking-wider">Зурагнууд</th>
                 <th className="text-right px-4 py-3 text-stone-500 font-medium text-xs uppercase tracking-wider">Борлуулалт</th>
-                <th className="text-right px-4 py-3 text-stone-500 font-medium text-xs uppercase tracking-wider">Орлого</th>
+                <th className="text-left px-4 py-3 text-stone-500 font-medium text-xs uppercase tracking-wider">Шимтгэл</th>
                 <th className="text-right px-6 py-3 text-stone-500 font-medium text-xs uppercase tracking-wider">Үйлдэл</th>
               </tr>
             </thead>
@@ -248,67 +322,21 @@ export default function AdminAlbumsTab() {
                   </td>
                   <td className="px-4 py-3">
                     <ExpiryCell expiresAt={a.expires_at} purgedAt={a.files_purged_at} />
-                    {!a.files_purged_at && (
-                      <button onClick={() => setExtending(a)}
-                        className="mt-1 inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md border border-amber-500/30 text-amber-300 hover:bg-amber-500/10">
-                        <CalendarPlus className="w-3 h-3" /> Сунгах
-                      </button>
-                    )}
                   </td>
                   <td className="px-4 py-3"><ListingCell album={a} onChange={hidden => setAlbums(prev => prev.map(x => (x.id === a.id ? { ...x, listing_hidden: hidden } : x)))} /></td>
                   <td className="px-4 py-3 text-right text-stone-300 text-sm">{a.photo_count}</td>
-                  <td className="px-4 py-3 text-right text-stone-300 text-sm">{a.total_sales}</td>
-                  <td className="px-4 py-3 text-right text-green-400 font-semibold text-sm">
-                    {a.total_revenue > 0 ? `₮${a.total_revenue.toLocaleString()}` : '—'}
+                  <td className="px-4 py-3 text-right text-stone-300 text-sm">{a.fees.sales}</td>
+                  <td className="px-4 py-3">
+                    <FeeLines fees={a.fees} netLabel="Зурагчинд шилжүүлэх" otherLabel="Цомгийн эзэнд" />
                   </td>
                   <td className="px-6 py-3 text-right">
-                    {a.share_link ? (
-                      <a
-                        href={`/album/${a.share_link.replace(/^\/?album\//, "")}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 px-3 py-1.5 rounded-lg transition-colors"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Харах
-                      </a>
-                    ) : null}
-                    {a.share_link || a.id ? (
-                      <a
-                        href={`/album/${(a.share_link || a.id).replace(/^\/?album\//, "")}/kiosk`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Томоор үзүүлэх — зураг бүрийн хажууд сагсны QR"
-                        className="ml-1.5 inline-flex items-center gap-1.5 text-xs text-white bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 rounded-lg transition-colors"
-                      >
-                        <MonitorPlay className="w-3.5 h-3.5 text-amber-400" />
-                        Томоор
-                      </a>
-                    ) : null}
-                    {a.id ? (
-                      <button type="button" onClick={() => toggleAutoPrint(a.id)} disabled={apBusy === a.id}
-                        title={autoPrint.has(a.id)
-                          ? 'Энэ цомгийн угаах захиалга хэвлэдэг компьютер дээр төлөгдмөгц өөрөө хэвлэгдэнэ. Дарж унтраана.'
-                          : 'Асаавал энэ цомгийн угаах захиалга төлөгдмөгц хэвлэдэг компьютер дээр өөрөө хэвлэгдэнэ.'}
-                        className={`ml-1.5 inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors disabled:opacity-60 ${autoPrint.has(a.id)
-                          ? 'text-stone-950 font-semibold bg-emerald-500 hover:bg-emerald-400 border-emerald-500'
-                          : 'text-stone-300 bg-white/5 hover:bg-white/10 border-white/10'}`}>
-                        {apBusy === a.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
-                        {autoPrint.has(a.id) ? 'Авто принт: Асаалттай' : 'Авто принт: Унтраалттай'}
-                      </button>
-                    ) : null}
-                    {a.id ? (
-                      <Link
-                        to={`/dashboard/albums/${a.id}/photos`}
-                        title="Цомгийн зургуудыг удирдах, устгах"
-                        className="ml-1.5 inline-flex items-center gap-1.5 text-xs text-red-200 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 px-3 py-1.5 rounded-lg transition-colors"
-                      >
-                        <Images className="w-3.5 h-3.5" />
-                        Зураг удирдах
-                      </Link>
-                    ) : (
-                      <span className="text-stone-600 text-xs">Линк байхгүй</span>
-                    )}
+                    <AlbumActions
+                      album={a}
+                      autoPrint={autoPrint}
+                      busy={apBusy === a.id}
+                      onToggle={() => toggleAutoPrint(a.id)}
+                      onExtend={() => setExtending(a)}
+                    />
                   </td>
                 </tr>
               ))}
@@ -327,6 +355,52 @@ export default function AdminAlbumsTab() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+function AlbumActions({ album, autoPrint, busy, onToggle, onExtend }: {
+  album: AdminAlbum;
+  autoPrint: Set<string>;
+  busy: boolean;
+  onToggle: () => void;
+  onExtend: () => void;
+}) {
+  const on = autoPrint.has(album.id);
+  const href = (album.share_link || album.id).replace(/^\/?album\//, '');
+  return (
+    <div className="flex flex-wrap gap-1.5 justify-end">
+      {!album.files_purged_at && (
+        <button onClick={onExtend}
+          className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border border-amber-500/30 text-amber-300 hover:bg-amber-500/10">
+          <CalendarPlus className="w-3 h-3" /> Сунгах
+        </button>
+      )}
+      {album.share_link ? (
+        <a href={`/album/${href}`} target="_blank" rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 text-xs text-amber-400 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 px-3 py-1.5 rounded-lg transition-colors">
+          <ExternalLink className="w-3.5 h-3.5" /> Харах
+        </a>
+      ) : null}
+      <a href={`/album/${href}/kiosk`} target="_blank" rel="noopener noreferrer"
+        title="Томоор үзүүлэх — зураг бүрийн хажууд сагсны QR"
+        className="inline-flex items-center gap-1.5 text-xs text-white bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 rounded-lg transition-colors">
+        <MonitorPlay className="w-3.5 h-3.5 text-amber-400" /> Томоор
+      </a>
+      <button type="button" onClick={onToggle} disabled={busy}
+        title={on
+          ? 'Энэ цомгийн угаах захиалга хэвлэдэг компьютер дээр төлөгдмөгц өөрөө хэвлэгдэнэ. Дарж унтраана.'
+          : 'Асаавал энэ цомгийн угаах захиалга төлөгдмөгц хэвлэдэг компьютер дээр өөрөө хэвлэгдэнэ.'}
+        className={`inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-colors disabled:opacity-60 ${on
+          ? 'text-stone-950 font-semibold bg-emerald-500 hover:bg-emerald-400 border-emerald-500'
+          : 'text-stone-300 bg-white/5 hover:bg-white/10 border-white/10'}`}>
+        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
+        {on ? 'Авто принт: Асаалттай' : 'Авто принт: Унтраалттай'}
+      </button>
+      <Link to={`/dashboard/albums/${album.id}/photos`} title="Цомгийн зургуудыг удирдах, устгах"
+        className="inline-flex items-center gap-1.5 text-xs text-red-200 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 px-3 py-1.5 rounded-lg transition-colors">
+        <Images className="w-3.5 h-3.5" /> Зураг удирдах
+      </Link>
     </div>
   );
 }
