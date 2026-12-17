@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  PLATFORM_FEE_RATE, QPAY_FEE_RATE, addSale, emptyFees, feePercentLabel, payoutBuckets,
+  PLATFORM_FEE_RATE, QPAY_FEE_RATE, addSale, emptyFees, feePercentLabel, payoutBuckets, rowPayout,
   splitStandardSale, withdrawableBalance,
 } from '../src/lib/saleFees.ts';
 
@@ -41,6 +41,20 @@ const asCreator = addSale(emptyFees(), {
   gross: 90000, qpay: 900, platform: 2700, owner: 9000, photographerPool: 77400, photographerIsOwner: true,
 }, 'album-owner');
 assert.equal(asCreator.toPerson, 86400);
+
+// НПГ 95 жил: зурагчинд 132,480, банкаар 97,920 олгосон, түрийвч pending 34,560.
+assert.deepEqual(
+  rowPayout({ albumNet: 132480, paid: 97920, walletLeft: 34560, albumsForPerson: 1 }),
+  { paid: 97920, remaining: 34560, shared: false },
+);
+assert.deepEqual(
+  rowPayout({ albumNet: 401280, paid: 0, walletLeft: 948060, albumsForPerson: 7 }),
+  { paid: 0, remaining: 401280, shared: false },
+);
+assert.deepEqual(
+  rowPayout({ albumNet: 401280, paid: 100000, walletLeft: 848060, albumsForPerson: 7 }),
+  { paid: 100000, remaining: 848060, shared: true },
+);
 
 assert.equal(withdrawableBalance({ pending_balance: 86400, settled_balance: 0 }), 86400);
 assert.equal(withdrawableBalance({ pending_balance: 1000, settled_balance: 2500 }), 3500);

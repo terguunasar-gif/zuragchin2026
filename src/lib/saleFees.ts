@@ -123,6 +123,35 @@ export function sumWithdrawable(rows: { pending_balance?: number | null; settled
   return rows.reduce((s, r) => s + withdrawableBalance(r), 0);
 }
 
+/**
+ * Цомгийн мөрөнд харуулах шилжүүлэлт.
+ * payout_requests нь цомогт биш, хэрэглэгчийн түрийвчинд холбогдоно.
+ * Зурагчны pool болон эзний хувь хоёул тухайн хүний wallets мөрөнд ордог.
+ *
+ * Нэг цомог: Үлдэгдэл = энэ мөрийн «шилжүүлэх» − шилжүүлсэн.
+ *   Түрийвчийн pending+settled-тэй таарвал тэрийг нь авна (жишээ нь 132480−97920=34560).
+ * Олон цомог, шилжүүлэггүй: үлдэгдэл нь тухайн цомгийн дүн (нийлбэр нь түрийвч).
+ * Олон цомог, шилжүүлэгтэй: таталтыг цомогт хуваахгүй. Шилжүүлсэн болон
+ *   үлдэгдэл нь хүний нийт paid ба түрийвчийн үлдэгдэл (shared).
+ */
+export function rowPayout(input: {
+  albumNet: number;
+  paid: number;
+  walletLeft: number;
+  albumsForPerson: number;
+}): { paid: number; remaining: number; shared: boolean } {
+  const paid = num(input.paid);
+  const albumNet = num(input.albumNet);
+  const walletLeft = num(input.walletLeft);
+  if (input.albumsForPerson <= 1) {
+    const formula = albumNet - paid;
+    const remaining = Math.abs(formula - walletLeft) < 1 ? walletLeft : formula;
+    return { paid, remaining, shared: false };
+  }
+  if (paid <= 0) return { paid: 0, remaining: albumNet, shared: false };
+  return { paid, remaining: walletLeft, shared: true };
+}
+
 /** paid = банкаар олгосон. pending = хүсэлт гаргасан, хараахан шилжүүлээгүй (approved орно). */
 export function payoutBuckets(rows: { amount: number; status: string }[]): { paid: number; pending: number } {
   let paid = 0;

@@ -8,8 +8,9 @@ import AlbumLogoFixPanel from './AlbumLogoFixPanel';
 import { FeeLines, FeeSummaryCards } from '../../components/FeeBreakdown';
 import {
   FeeTotals, PLATFORM_FEE_RATE, QPAY_FEE_RATE, addFees, addSale, emptyFees, feePercentLabel,
-  payoutBuckets, sumWithdrawable,
+  payoutBuckets, rowPayout, sumWithdrawable, withdrawableBalance,
 } from '../../lib/saleFees';
+import AdminPayoutHistory, { PayoutHistoryRow } from './AdminPayoutHistory';
 
 interface AdminAlbum {
   id: string;
@@ -23,6 +24,9 @@ interface AdminAlbum {
   owner_email: string;
   photo_count: number;
   fees: FeeTotals;
+  ownerId: string;
+  payeeId: string | null;
+  payout: { paid: number; remaining: number; shared: boolean } | null;
   expires_at: string | null;
   files_purged_at: string | null;
   listed_until: string | null;
@@ -50,6 +54,8 @@ export default function AdminAlbumsTab() {
   const [paidOut, setPaidOut] = useState(0);
   const [pendingPayout, setPendingPayout] = useState(0);
   const [walletLeft, setWalletLeft] = useState(0);
+  const [payoutRows, setPayoutRows] = useState<PayoutHistoryRow[]>([]);
+  const [historyUserId, setHistoryUserId] = useState<string | null>(null);
 
   useEffect(() => { load(); readAutoPrintAlbums().then(setAutoPrint).catch(() => {}); }, []);
 
@@ -107,7 +113,7 @@ export default function AdminAlbumsTab() {
       albumIds.length
         ? fetchAllPages((from, to) => supabase.from('purchases').select('album_id,gross_amount,qpay_fee_amount,platform_fee_amount,owner_amount,photographer_pool_amount,photographer_id').eq('payment_status', 'paid').in('album_id', albumIds).order('id').range(from, to), 200000)
         : Promise.resolve({ data: [], error: null }),
-      fetchAllPages((from, to) => supabase.from('payout_requests').select('amount,status').order('id').range(from, to)),
+      fetchAllPages((from, to) => supabase.from('payout_requests').select('id,user_id,amount,status,bank_info,admin_note,requested_at,processed_at,users(name)').order('requested_at', { ascending: false }).range(from, to)),
       fetchAllPages((from, to) => supabase.from('wallets').select('user_id,pending_balance,settled_balance').order('user_id').range(from, to)),
     ]);
 
@@ -120,7 +126,11 @@ export default function AdminAlbumsTab() {
     for (const a of albumsData) ownerByAlbum[a.id] = a.owner_id;
 
     const feeByAlbum: Record<string, FeeTotals> = {};
+    // «Зурагчинд шилжүүлэх» мөнгө хэний түрийвч рүү орсон бэ. Нэг цомогт нэг хүн байвал түүний таталтыг харуулна.
+    const payeeIds: Record<string, Set<string>> = {};
     for (const p of purchasesRes.data ?? []) {
+      const ownerId = ownerByAlbum[p.album_id];
+      const same = !!p.photographer_id && p.photographer_id === ownerId;
       const cur = feeByAlbum[p.album_id] ?? emptyFees();
       feeByAlbum[p.album_id] = addSale(cur, {
         gross: Number(p.gross_amount),
@@ -128,16 +138,72 @@ export default function AdminAlbumsTab() {
         platform: Number(p.platform_fee_amount),
         owner: Number(p.owner_amount),
         photographerPool: Number(p.photographer_pool_amount),
-        photographerIsOwner: !!p.photographer_id && p.photographer_id === ownerByAlbum[p.album_id],
+        photographerIsOwner: same,
       }, 'photographer');
+      const payee = same ? ownerId : (p.photographer_id as string | null);
+      if (payee) (payeeIds[p.album_id] ??= new Set()).add(payee);
     }
+    const solePayee = (albumId: string): string | null => {
+      const ids = payeeIds[albumId];
+      if (!ids || ids.size !== 1) return null;
+      return [...ids][0];
+    };
 
-    const buckets = payoutBuckets((payoutRes.data ?? []) as { amount: number; status: string }[]);
+    const payoutList = (payoutRes.data ?? []) as {
+      id: string; user_id: string; amount: number; status: string;
+      bank_info: { bank_name?: string; account_number?: string; account_holder?: string } | null;
+      admin_note: string; requested_at: string; processed_at: string | null;
+      users: { name: string } | { name: string }[] | null;
+    }[];
+    const buckets = payoutBuckets(payoutList);
     setPaidOut(buckets.paid);
     setPendingPayout(buckets.pending);
-    setWalletLeft(sumWithdrawable((walletRes.data ?? []) as { pending_balance: number; settled_balance: number }[]));
+    const walletRows = (walletRes.data ?? []) as { user_id: string; pending_balance: number; settled_balance: number }[];
+    setWalletLeft(sumWithdrawable(walletRows));
+    const walletLeftByUser: Record<string, number> = {};
+    for (const w of walletRows) walletLeftByUser[w.user_id] = withdrawableBalance(w);
+    const paidByUser: Record<string, number> = {};
+    for (const p of payoutList) {
+      if (p.status === 'paid') paidByUser[p.user_id] = (paidByUser[p.user_id] ?? 0) + Number(p.amount);
+    }
 
-    const enriched: AdminAlbum[] = albumsData.map(a => ({
+    const nameOf = (u: { name: string } | { name: string }[] | null | undefined) => {
+      if (!u) return '';
+      return (Array.isArray(u) ? u[0]?.name : u.name) || '';
+    };
+    const history: PayoutHistoryRow[] = payoutList.map(p => ({
+      id: p.id,
+      userId: p.user_id,
+      name: nameOf(p.users) || '—',
+      amount: Number(p.amount),
+      status: p.status,
+      bankName: p.bank_info?.bank_name ?? '',
+      accountNumber: p.bank_info?.account_number ?? '',
+      accountHolder: p.bank_info?.account_holder ?? '',
+      adminNote: p.admin_note ?? '',
+      at: p.processed_at || p.requested_at,
+    }));
+    setPayoutRows(history);
+
+    const albumsForPayee: Record<string, number> = {};
+    for (const a of albumsData) {
+      const payee = solePayee(a.id);
+      const fees = feeByAlbum[a.id];
+      if (payee && fees && fees.gross > 0) albumsForPayee[payee] = (albumsForPayee[payee] ?? 0) + 1;
+    }
+
+    const enriched: AdminAlbum[] = albumsData.map(a => {
+      const fees = feeByAlbum[a.id] ?? emptyFees();
+      const payeeId = solePayee(a.id);
+      const payout = payeeId && fees.gross > 0
+        ? rowPayout({
+          albumNet: fees.toPerson,
+          paid: paidByUser[payeeId] ?? 0,
+          walletLeft: payeeId in walletLeftByUser ? walletLeftByUser[payeeId] : fees.toPerson - (paidByUser[payeeId] ?? 0),
+          albumsForPerson: albumsForPayee[payeeId] ?? 1,
+        })
+        : null;
+      return {
       id: a.id,
       name: a.name,
       event_date: a.event_date,
@@ -148,12 +214,16 @@ export default function AdminAlbumsTab() {
       owner_name: (a.users as { name: string; email: string } | null)?.name ?? '—',
       owner_email: (a.users as { name: string; email: string } | null)?.email ?? '',
       photo_count: photoCountMap[a.id] ?? 0,
-      fees: feeByAlbum[a.id] ?? emptyFees(),
+      fees,
+      ownerId: a.owner_id,
+      payeeId,
+      payout,
       expires_at: a.expires_at ?? null,
       files_purged_at: a.files_purged_at ?? null,
       listed_until: a.listed_until ?? null,
       listing_hidden: !!a.listing_hidden,
-    }));
+      };
+    });
 
     setAlbums(enriched);
     setFiltered(enriched);
@@ -161,6 +231,19 @@ export default function AdminAlbumsTab() {
   }
 
   const feeTotals = useMemo(() => albums.reduce((s, a) => addFees(s, a.fees), emptyFees()), [albums]);
+  const historyPeople = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of albums) if (a.ownerId) map.set(a.ownerId, a.owner_name);
+    for (const r of payoutRows) if (!map.has(r.userId)) map.set(r.userId, r.name);
+    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'mn'));
+  }, [albums, payoutRows]);
+
+  function showHistory(userId: string) {
+    setHistoryUserId(userId);
+    requestAnimationFrame(() => {
+      document.getElementById('payout-history')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
 
   if (loading) {
     return (
@@ -230,7 +313,8 @@ export default function AdminAlbumsTab() {
           <p className="text-stone-500 text-xs mt-1 leading-relaxed">
             Энгийн зурагт сайтын шимтгэл {feePercentLabel(PLATFORM_FEE_RATE)}, QPay {feePercentLabel(QPAY_FEE_RATE)} хасагдаж,
             үлдсэн дүн зурагчны түрийвч рүү орно. Цомгийн эзэн өөрөө зурагчин бол «Зурагчинд шилжүүлэх» нь түүний татах дүн.
-            Мөнгө татах хүсэлт шимтгэлийг дахин хасдаггүй.
+            Мөнгө татах хүсэлт шимтгэлийг дахин хасдаггүй. Шилжүүлсэн дүн нь тухайн хүний түрийвчээс гарсан таталт
+            (цомогт хуваагдаагүй). Нэг цомогтой бол үлдэгдэл = шилжүүлэх − шилжүүлсэн.
           </p>
         </div>
         <FeeSummaryCards
@@ -258,7 +342,7 @@ export default function AdminAlbumsTab() {
                 {a.status}
               </span>
             </div>
-            <FeeLines fees={a.fees} netLabel="Зурагчинд шилжүүлэх" otherLabel="Цомгийн эзэнд" />
+            <FeeLines fees={a.fees} netLabel="Зурагчинд шилжүүлэх" otherLabel="Цомгийн эзэнд" payout={a.payout} />
             <ExpiryCell expiresAt={a.expires_at} purgedAt={a.files_purged_at} />
             <ListingCell album={a} onChange={hidden => setAlbums(prev => prev.map(x => (x.id === a.id ? { ...x, listing_hidden: hidden } : x)))} />
             <AlbumActions
@@ -267,6 +351,7 @@ export default function AdminAlbumsTab() {
               busy={apBusy === a.id}
               onToggle={() => toggleAutoPrint(a.id)}
               onExtend={() => setExtending(a)}
+              onHistory={() => showHistory(a.payeeId || a.ownerId)}
             />
           </article>
         ))}
@@ -327,7 +412,7 @@ export default function AdminAlbumsTab() {
                   <td className="px-4 py-3 text-right text-stone-300 text-sm">{a.photo_count}</td>
                   <td className="px-4 py-3 text-right text-stone-300 text-sm">{a.fees.sales}</td>
                   <td className="px-4 py-3">
-                    <FeeLines fees={a.fees} netLabel="Зурагчинд шилжүүлэх" otherLabel="Цомгийн эзэнд" />
+                    <FeeLines fees={a.fees} netLabel="Зурагчинд шилжүүлэх" otherLabel="Цомгийн эзэнд" payout={a.payout} />
                   </td>
                   <td className="px-6 py-3 text-right">
                     <AlbumActions
@@ -336,6 +421,7 @@ export default function AdminAlbumsTab() {
                       busy={apBusy === a.id}
                       onToggle={() => toggleAutoPrint(a.id)}
                       onExtend={() => setExtending(a)}
+                      onHistory={() => showHistory(a.payeeId || a.ownerId)}
                     />
                   </td>
                 </tr>
@@ -344,6 +430,13 @@ export default function AdminAlbumsTab() {
           </table>
         </div>
       </div>
+
+      <AdminPayoutHistory
+        rows={payoutRows}
+        people={historyPeople}
+        focusUserId={historyUserId}
+        onFocus={setHistoryUserId}
+      />
 
       {extending && (
         <ExtendDialog
@@ -359,17 +452,22 @@ export default function AdminAlbumsTab() {
   );
 }
 
-function AlbumActions({ album, autoPrint, busy, onToggle, onExtend }: {
+function AlbumActions({ album, autoPrint, busy, onToggle, onExtend, onHistory }: {
   album: AdminAlbum;
   autoPrint: Set<string>;
   busy: boolean;
   onToggle: () => void;
   onExtend: () => void;
+  onHistory: () => void;
 }) {
   const on = autoPrint.has(album.id);
   const href = (album.share_link || album.id).replace(/^\/?album\//, '');
   return (
     <div className="flex flex-wrap gap-1.5 justify-end">
+      <button type="button" onClick={onHistory}
+        className="inline-flex items-center gap-1 text-xs text-stone-200 bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 rounded-lg transition-colors">
+        Түүх
+      </button>
       {!album.files_purged_at && (
         <button onClick={onExtend}
           className="inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border border-amber-500/30 text-amber-300 hover:bg-amber-500/10">

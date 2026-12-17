@@ -39,11 +39,13 @@ export function FeeSummaryCards({
 }
 
 export function FeeLines({
-  fees, netLabel, otherLabel,
+  fees, netLabel, otherLabel, payout,
 }: {
   fees: FeeTotals;
   netLabel: string;
   otherLabel?: string;
+  /** Тухайн хүнд банкаар олгосон ба үлдэгдэл. Цомогт биш, түрийвчийн дүн. */
+  payout?: { paid: number; remaining: number; shared: boolean } | null;
 }) {
   if (fees.gross <= 0) {
     return <p className="text-stone-600 text-sm">—</p>;
@@ -56,6 +58,23 @@ export function FeeLines({
       {ai && <p className="text-[10px] text-amber-400/80 leading-snug">AI зураг орсон тул сайтын шимтгэл 3%-аас их</p>}
       <Line label={QPAY_FEE_LABEL} value={`−${formatTugrik(fees.qpayFee)}`} valueClass="text-stone-400" />
       <Line label={netLabel} value={formatTugrik(fees.toPerson)} valueClass="text-green-400 font-semibold" />
+      {payout && (
+        <>
+          <Line
+            label={payout.shared ? 'Шилжүүлсэн (хүн)' : 'Шилжүүлсэн'}
+            value={`−${formatTugrik(payout.paid)}`}
+            valueClass="text-stone-300"
+          />
+          <Line
+            label={payout.shared ? 'Үлдэгдэл (түрийвч)' : 'Үлдэгдэл'}
+            value={formatTugrik(payout.remaining)}
+            valueClass="text-white font-semibold"
+          />
+          {payout.shared && (
+            <p className="text-[10px] text-stone-500 leading-snug">Таталт цомогт хуваагдаагүй. Энэ хүний түрийвч.</p>
+          )}
+        </>
+      )}
       {otherLabel && fees.other >= 1 && (
         <Line label={otherLabel} value={formatTugrik(fees.other)} valueClass="text-stone-400" />
       )}
