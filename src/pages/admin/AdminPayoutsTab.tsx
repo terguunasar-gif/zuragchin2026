@@ -4,6 +4,7 @@ import {
   CreditCard, AlertCircle, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
+import PayoutTransferHelper from '../../components/PayoutTransferHelper';
 
 interface PayoutRequest {
   id: string;
@@ -145,22 +146,34 @@ export default function AdminPayoutsTab() {
 
       {/* Action modal */}
       {noteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 overflow-y-auto">
           <div className="absolute inset-0 bg-stone-950/80 backdrop-blur-sm" onClick={() => setNoteModal(null)} />
-          <div className="relative bg-stone-900 border border-white/10 rounded-2xl w-full max-w-sm shadow-2xl p-6 space-y-4">
+          <div className="relative min-h-full flex items-end sm:items-center justify-center p-3 sm:p-4" onClick={() => setNoteModal(null)}>
+          <div className="relative bg-stone-900 border border-white/10 rounded-2xl w-full max-w-sm shadow-2xl p-5 sm:p-6 space-y-4" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-white font-semibold">
                 {noteModal.action === 'paid' ? 'Мөнгө олгох' : 'Татгалзах'}
               </h3>
-              <button onClick={() => setNoteModal(null)} className="text-stone-400 hover:text-white"><X className="w-5 h-5" /></button>
+              <button onClick={() => setNoteModal(null)} className="text-stone-400 hover:text-white" aria-label="Хаах"><X className="w-5 h-5" /></button>
             </div>
 
-            <div className="bg-white/5 rounded-xl px-4 py-3 text-sm space-y-1">
-              <p className="text-white font-semibold">₮{Number(noteModal.request.amount).toLocaleString()}</p>
-              <p className="text-stone-300">{noteModal.request.user_name}</p>
-              <p className="text-stone-300 text-xs">{noteModal.request.bank_info?.bank_name} · <span className="font-mono text-white select-all">{noteModal.request.bank_info?.account_number}</span></p>
-              <p className="text-stone-500 text-xs">Дансны эзэн: {noteModal.request.bank_info?.account_holder}</p>
-            </div>
+            {noteModal.action === 'paid' ? (
+              <PayoutTransferHelper
+                amount={noteModal.request.amount}
+                payoutId={noteModal.request.id}
+                userName={noteModal.request.user_name}
+                bankName={noteModal.request.bank_info?.bank_name}
+                accountNumber={noteModal.request.bank_info?.account_number}
+                accountHolder={noteModal.request.bank_info?.account_holder}
+              />
+            ) : (
+              <div className="bg-white/5 rounded-xl px-4 py-3 text-sm space-y-1">
+                <p className="text-white font-semibold">₮{Number(noteModal.request.amount).toLocaleString()}</p>
+                <p className="text-stone-300">{noteModal.request.user_name}</p>
+                <p className="text-stone-300 text-xs">{noteModal.request.bank_info?.bank_name} · <span className="font-mono text-white select-all">{noteModal.request.bank_info?.account_number}</span></p>
+                <p className="text-stone-500 text-xs">Дансны эзэн: {noteModal.request.bank_info?.account_holder}</p>
+              </div>
+            )}
 
             {noteModal.action === 'paid' && (
               <div className="flex items-start gap-2.5 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-3">
@@ -204,6 +217,7 @@ export default function AdminPayoutsTab() {
                 Цуцлах
               </button>
             </div>
+          </div>
           </div>
         </div>
       )}
