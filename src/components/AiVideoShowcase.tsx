@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Clapperboard, Images, MonitorPlay, Play, Sparkles } from 'lucide-react';
 import { publicDb } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import YouTubeAutoplay from './YouTubeAutoplay';
-import { useHomeVideo } from '../lib/homeVideo';
 
 interface Tpl { id: string; slug: string; name: string; description: string; emoji: string; sample_video_url: string; preview_url: string; tags: string }
 
@@ -14,27 +12,28 @@ export default function AiVideoShowcase() {
   const { profile } = useAuth();
   const [templates, setTemplates] = useState<Tpl[]>([]);
   const [price, setPrice] = useState(10000);
+  const [tryPrice, setTryPrice] = useState(3000);
   const [enabled, setEnabled] = useState(true);
-  const introVideo = useHomeVideo('home_ai_video_youtube');
 
   useEffect(() => {
     publicDb.from('ai_video_templates').select('id, slug, name, description, emoji, sample_video_url, preview_url, tags')
       .eq('is_active', true).order('sort_order', { ascending: true })
       .then(({ data }) => setTemplates((data ?? []) as Tpl[]));
-    publicDb.from('platform_settings').select('key, value').in('key', ['album_video_price', 'album_video_enabled'])
+    publicDb.from('platform_settings').select('key, value').in('key', ['album_video_price', 'album_video_enabled', 'public_ai_video_price'])
       .then(({ data }) => {
         for (const r of data ?? []) {
           if (r.key === 'album_video_price' && Number(r.value) > 0) setPrice(Number(r.value));
+          if (r.key === 'public_ai_video_price' && Number(r.value) > 0) setTryPrice(Number(r.value));
           if (r.key === 'album_video_enabled' && (r.value === false || r.value === 'false')) setEnabled(false);
         }
       });
   }, []);
 
   const shown = [...templates].sort((a, b) => Number(!!b.sample_video_url) - Number(!!a.sample_video_url)).slice(0, 8);
-  const active = shown[0] ?? null;
   // Загвар дээр дарахад бүх загварын хуудас руу шилжиж, тэр загварыг шууд нээнэ
   const openTemplate = (t: Tpl) => navigate(`/ai-video?t=${encodeURIComponent(t.slug || t.id)}`);
   const start = () => navigate(profile ? '/dashboard' : '/auth/login');
+  const tryTemplate = () => navigate('/ai-video/try');
 
   const steps = [
     { icon: <Images className="w-5 h-5" />, title: 'Зургаа сонгоно', text: 'Цомгоо нээгээд дурын зурган доорх «🎬 Видео үүсгэх» товчийг дарна.' },
@@ -70,29 +69,55 @@ export default function AiVideoShowcase() {
           ))}
         </ol>
 
-        <div className="mt-5 max-w-3xl">
-          {introVideo ? (
-            <YouTubeAutoplay url={introVideo} title="AI видео" />
-          ) : active?.sample_video_url ? (
+        <div className="mt-6 flex flex-col items-center gap-8 sm:flex-row sm:items-end sm:justify-center sm:gap-10">
+          <div className="flex w-full max-w-[240px] flex-col items-center gap-3 sm:max-w-[260px]">
+            <PhoneFrame>
+              <video
+                src="/assets/template.mp4"
+                poster="/assets/template_poster.jpg"
+                muted
+                loop
+                autoPlay
+                playsInline
+                preload="metadata"
+                aria-label="Шинэ жилийн 2027 загвар видео"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+            </PhoneFrame>
+            <button
+              type="button"
+              onClick={tryTemplate}
+              className="w-full bg-gradient-to-r from-fuchsia-500 to-amber-500 hover:brightness-110 text-stone-950 font-extrabold px-5 py-3 rounded-2xl text-base"
+            >
+              Турших
+            </button>
+          </div>
+          <PhoneFrame label="Хэрхэн бүтээх вэ?">
             <video
-              key={active.id}
-              src={active.sample_video_url}
-              poster={active.preview_url || undefined}
+              src="/assets/howto.mp4"
               muted
               loop
               autoPlay
               playsInline
-              className="w-full aspect-video rounded-3xl object-cover border border-white/10 bg-stone-900"
+              preload="metadata"
+              aria-label="Хэрхэн бүтээх вэ?"
+              className="absolute inset-0 h-full w-full object-cover"
             />
-          ) : active?.preview_url ? (
-            <img src={active.preview_url} alt={active.name} className="w-full aspect-video rounded-3xl object-cover border border-white/10" />
-          ) : (
-            <div className="w-full aspect-video rounded-3xl border border-dashed border-white/15 bg-white/[0.03] flex flex-col items-center justify-center gap-2 text-center px-6">
-              <Clapperboard className="w-8 h-8 text-fuchsia-300/70" />
-              <p className="text-stone-300 text-sm font-medium">Жишээ видео энд гарна</p>
-              <p className="text-stone-500 text-xs">Цомгийн зургаасаа хөдөлгөөнт видео бүтээнэ</p>
+          </PhoneFrame>
+        </div>
+
+        <div className="mt-6 flex justify-center">
+          <button
+            type="button"
+            onClick={tryTemplate}
+            className="w-36 sm:w-40 text-left rounded-2xl overflow-hidden border border-white/10 bg-white/[0.04] hover:ring-2 hover:ring-fuchsia-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-400"
+          >
+            <img src="/assets/template_poster.jpg" alt="Шинэ он 2027" className="w-full aspect-[9/16] object-cover" />
+            <div className="px-2.5 py-2">
+              <p className="text-white text-sm font-semibold leading-tight">Шинэ он 2027</p>
+              <p className="text-amber-300 text-xs font-semibold mt-0.5">{tryPrice.toLocaleString()}₮</p>
             </div>
-          )}
+          </button>
         </div>
 
         {shown.length > 0 && (
@@ -146,6 +171,19 @@ export default function AiVideoShowcase() {
         </div>
       </div>
     </section>
+  );
+}
+
+function PhoneFrame({ children, label }: { children: ReactNode; label?: string }) {
+  return (
+    <figure className="flex w-full max-w-[240px] flex-col items-center gap-2.5 sm:max-w-[260px]">
+      {label ? (
+        <figcaption className="text-sm font-semibold text-fuchsia-200">{label}</figcaption>
+      ) : null}
+      <div className="relative w-full overflow-hidden rounded-[2rem] border-[7px] border-stone-800 bg-black shadow-2xl shadow-black/50 ring-1 ring-white/10">
+        <div className="relative aspect-[9/16] bg-stone-950">{children}</div>
+      </div>
+    </figure>
   );
 }
 

@@ -57,6 +57,7 @@ export default function AdminVideoTemplatesTab() {
   return (
     <div className="space-y-5">
       <VideoPriceSetting />
+      <PublicVideoPriceSetting />
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-white font-semibold text-lg">AI видео загварууд</h2>
@@ -250,6 +251,67 @@ function TemplateRow({ tpl, open, onToggle, onSaved, onDeleted }: {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Нүүр хуудасны цомоггүй «Шинэ он 2027» видеоны үнэ */
+function PublicVideoPriceSetting() {
+  const [enabled, setEnabled] = useState(true);
+  const [price, setPrice] = useState('3000');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    supabase.from('platform_settings').select('key, value')
+      .in('key', ['public_ai_video_enabled', 'public_ai_video_price'])
+      .then(({ data, error: err }) => {
+        if (err) setError('Тохиргоо уншиж чадсангүй.');
+        for (const r of data ?? []) {
+          if (r.key === 'public_ai_video_enabled') setEnabled(r.value === true || r.value === 'true');
+          if (r.key === 'public_ai_video_price') setPrice(String(Number(r.value) || 0));
+        }
+        setLoading(false);
+      });
+  }, []);
+
+  async function save() {
+    const n = Math.round(Number(price));
+    if (!Number.isFinite(n) || n < 0) { setError('Зөв үнэ оруулна уу'); return; }
+    setSaving(true); setError('');
+    const now = new Date().toISOString();
+    const { error: err } = await supabase.from('platform_settings').upsert([
+      { key: 'public_ai_video_enabled', value: enabled, updated_at: now },
+      { key: 'public_ai_video_price', value: n, updated_at: now },
+    ]);
+    setSaving(false);
+    if (err) { setError('Хадгалж чадсангүй: ' + err.message); return; }
+    setSaved(true); setTimeout(() => setSaved(false), 2500);
+  }
+
+  return (
+    <div className="bg-white/5 border border-white/10 rounded-2xl p-5">
+      <p className="text-white font-semibold">Нүүр хуудас — Шинэ он 2027 видео</p>
+      <p className="text-stone-500 text-xs mt-0.5 mb-4">Цомоггүй. Зочин зураг оруулаад эхлээд төлнө. Анхдагч үнэ 3,000₮.</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm text-stone-300 cursor-pointer">
+          <input type="checkbox" checked={enabled} disabled={loading} onChange={e => setEnabled(e.target.checked)} className="w-4 h-4 accent-amber-500" />
+          Идэвхтэй
+        </label>
+        <div className="relative w-36">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500 text-sm">₮</span>
+          <input type="number" min={0} step={500} value={price} disabled={loading} onChange={e => setPrice(e.target.value)}
+            className="w-full bg-stone-900 border border-white/10 focus:border-amber-500/50 text-white rounded-xl pl-7 pr-3 py-2 text-sm outline-none" />
+        </div>
+        <button onClick={save} disabled={saving || loading}
+          className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-stone-950 font-semibold px-4 py-2 rounded-xl text-sm">
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : saved ? <CheckCircle2 className="w-4 h-4" /> : null}
+          {saved ? 'Хадгалагдлаа' : 'Хадгалах'}
+        </button>
+      </div>
+      {error && <p className="text-red-400 text-xs mt-2">{error}</p>}
     </div>
   );
 }

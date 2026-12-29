@@ -1,0 +1,99 @@
+import { supabase } from './supabase';
+
+const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/album-video`;
+const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+const STORE = 'zuragchin.publicAiVideo';
+
+export interface PublicVideoOffer {
+  enabled: boolean;
+  price: number;
+  title: string;
+  slug: string;
+  poster: string;
+  overlays: boolean;
+}
+
+export interface PublicVideoState {
+  orderId: string;
+  key: string;
+  status: string;
+  amount: number;
+  title: string;
+  qrImage: string;
+  qrText: string;
+  urls: { name: string; description?: string; link: string; logo?: string }[];
+  videoUrl: string;
+  canRetry: boolean;
+  error: string;
+  overlays: boolean;
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const bearer = session?.access_token || ANON_KEY;
+  const res = await fetch(`${FN_URL}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${bearer}`, apikey: ANON_KEY, 'Content-Type': 'application/json' },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.error) throw new Error(data?.error || `Алдаа (${res.status})`);
+  return data as T;
+}
+
+export const publicAiVideoApi = {
+  offer: () => call<PublicVideoOffer>('/public/offer'),
+  invoice: (image: string) => call<PublicVideoState>('/public/invoice', {
+    method: 'POST',
+    body: JSON.stringify({ image, adultConfirmed: true }),
+  }),
+  status: (orderId: string, key: string) => call<PublicVideoState>('/public/status', {
+    method: 'POST',
+    body: JSON.stringify({ orderId, key }),
+  }),
+  retry: (orderId: string, key: string) => call<PublicVideoState>('/public/retry', {
+    method: 'POST',
+    body: JSON.stringify({ orderId, key }),
+  }),
+};
+
+export function rememberPublicVideo(orderId: string, key: string) {
+  try { sessionStorage.setItem(STORE, JSON.stringify({ orderId, key })); } catch { /* ignore */ }
+}
+
+export function recallPublicVideo(): { orderId: string; key: string } | null {
+  try {
+    const raw = sessionStorage.getItem(STORE);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { orderId?: string; key?: string };
+    return v.orderId && v.key ? { orderId: v.orderId, key: v.key } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetPublicVideo() {
+  try { sessionStorage.removeItem(STORE); } catch { /* ignore */ }
+}
+
+/** Зургийг 1280px хүртэл жижигрүүлж JPEG data URL болгоно. */
+export function shrinkPhoto(file: File, maxEdge = 1280): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      URL.revokeObjectURL(url);
+      if (!ctx) { reject(new Error('Зураг уншиж чадсангүй')); return; }
+      ctx.drawImage(img, 0, 0, w, h);
+      resolve(canvas.toDataURL('image/jpeg', 0.88));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Зураг уншиж чадсангүй')); };
+    img.src = url;
+  });
+}
