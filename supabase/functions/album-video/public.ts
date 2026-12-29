@@ -20,7 +20,6 @@ const IMAGE_MODEL = Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-imag
 const VIDEO_MODEL = Deno.env.get("FAL_VIDEO_MODEL") || "google/gemini-omni-flash/v1.2/image-to-video";
 const FAL_KEY = Deno.env.get("FAL_KEY") ?? "";
 const SITE_ORIGIN = (Deno.env.get("PUBLIC_SITE_ORIGIN") || "https://www.zuragchin.mn").replace(/\/+$/, "");
-const OVERLAY_WEBM = `${SITE_ORIGIN}/assets/ny2027_overlay.webm`;
 const OVERLAY_GREEN = `${SITE_ORIGIN}/assets/ny2027_overlay_green.mp4`;
 
 const QPAY_BASE = (Deno.env.get("QPAY_BASE_URL") || "https://merchant.qpay.mn/v2").replace(/\/+$/, "");
@@ -362,9 +361,8 @@ async function advance(order: Order): Promise<Order> {
     const rawPath = `${order.id}/raw.mp4`;
     const { error: rawErr } = await db.storage.from(BUCKET).upload(rawPath, raw, { contentType: "video/mp4", upsert: true });
     if (rawErr) throw new Error(`raw upload: ${rawErr.message}`);
-    const rawUrl = (await db.storage.from(BUCKET).createSignedUrl(rawPath, 600)).data?.signedUrl;
-    if (!rawUrl) throw new Error("raw signed url missing");
-    const bytes = await overlayVideo(rawUrl);
+    // fal must fetch the source clip. The model CDN URL is public; a private signed URL is not reliable for that fetch.
+    const bytes = await overlayVideo(poll.videoUri);
     const { error } = await db.storage.from(BUCKET).upload(videoPath, bytes, { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`upload: ${error.message}`);
   } catch (e) {
@@ -446,34 +444,20 @@ async function composeStartFrame(orderId: string, mimeType: string, bytes: Uint8
 
 async function overlayVideo(mainUrl: string): Promise<Uint8Array> {
   if (!FAL_KEY) throw new Error("FAL_KEY missing for overlay");
-  try {
-    return await runFalOverlay({
-      main_video_url: mainUrl,
-      overlay_video_url: OVERLAY_WEBM,
-      x_percent: 50,
-      y_percent: 50,
-      scale_percent: 100,
-      opacity: 1,
-      blend_mode: "normal",
-      audio_source: "main",
-      shortest: false,
-    });
-  } catch (e) {
-    console.error("alpha overlay failed, trying chroma key:", e instanceof Error ? e.message : e);
-    return await runFalOverlay({
-      main_video_url: mainUrl,
-      overlay_video_url: OVERLAY_GREEN,
-      x_percent: 50,
-      y_percent: 50,
-      scale_percent: 100,
-      opacity: 1,
-      enable_chroma_key: true,
-      chroma_key_color: "#00FF00",
-      blend_mode: "normal",
-      audio_source: "main",
-      shortest: false,
-    });
-  }
+  // The alpha WebM was composited as opaque black by fal overlay-video, so the delivered file uses a green-screen overlay and chroma key.
+  return await runFalOverlay({
+    main_video_url: mainUrl,
+    overlay_video_url: OVERLAY_GREEN,
+    x_percent: 50,
+    y_percent: 50,
+    scale_percent: 100,
+    opacity: 1,
+    enable_chroma_key: true,
+    chroma_key_color: "#00FF00",
+    blend_mode: "normal",
+    audio_source: "main",
+    shortest: false,
+  });
 }
 
 async function runFalOverlay(input: Record<string, unknown>): Promise<Uint8Array> {
