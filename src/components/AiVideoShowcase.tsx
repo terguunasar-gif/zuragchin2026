@@ -69,8 +69,9 @@ export default function AiVideoShowcase() {
           ))}
         </ol>
 
-        <div className="mt-6 flex flex-col items-center gap-8 sm:flex-row sm:items-end sm:justify-center sm:gap-10">
+        <div className="mt-6 flex flex-col items-center gap-8 sm:flex-row sm:items-start sm:justify-center sm:gap-10">
           <div className="flex w-full max-w-[240px] flex-col items-center gap-3 sm:max-w-[260px]">
+            <span className="hidden h-5 sm:block" aria-hidden />
             <PhoneFrame>
               <video
                 src="/assets/template.mp4"
