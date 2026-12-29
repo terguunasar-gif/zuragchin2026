@@ -72,14 +72,20 @@ export default async function handler(req, res) {
       '-map', '[v]',
       '-map', '0:a?',
       '-c:v', 'libx264',
+      '-preset', 'veryfast',
       '-pix_fmt', 'yuv420p',
-      '-crf', '20',
+      '-crf', '22',
+      '-maxrate', '3500k',
+      '-bufsize', '7000k',
       '-c:a', 'aac',
+      '-b:a', '128k',
       '-movflags', '+faststart',
       outPath,
     ]);
 
     const out = await readFile(outPath);
+    // Vercel rejects function responses above about 4.5 MB.
+    if (out.length > 4_200_000) throw new Error(`overlay output too large: ${out.length}`);
     res.setHeader('Content-Type', 'video/mp4');
     res.status(200).send(out);
   } catch (err) {

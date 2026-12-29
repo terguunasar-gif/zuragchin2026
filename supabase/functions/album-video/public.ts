@@ -1,6 +1,6 @@
 // Нүүр хуудасны «Шинэ он 2027» видео: цомоггүй, эхлээд QPay, дараа нь fal.ai.
 // Эхлээд Gemini-ээр нэг цэвэр «2026» самбартай эх кадр, дараа нь image-to-video.
-// Бэлэн видеонд лого + «Шинэ жилийн мэнд хүргэе!» overlay-г fal overlay-video-оор наана.
+// Бэлэн видеонд лого + «Шинэ жилийн мэнд хүргэе!» overlay-г ffmpeg alpha composite-оор наана.
 
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { downloadVeo, pollVeo, startVeo, usingFal } from "../ai-booth/veo.ts";
@@ -18,9 +18,7 @@ const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const IMAGE_MODEL = Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-image";
 const VIDEO_MODEL = Deno.env.get("FAL_VIDEO_MODEL") || "google/gemini-omni-flash/v1.2/image-to-video";
-const FAL_KEY = Deno.env.get("FAL_KEY") ?? "";
 const SITE_ORIGIN = (Deno.env.get("PUBLIC_SITE_ORIGIN") || "https://www.zuragchin.mn").replace(/\/+$/, "");
-const OVERLAY_GREEN = `${SITE_ORIGIN}/assets/ny2027_overlay_green.mp4`;
 
 const QPAY_BASE = (Deno.env.get("QPAY_BASE_URL") || "https://merchant.qpay.mn/v2").replace(/\/+$/, "");
 const QPAY_USERNAME = Deno.env.get("QPAY_USERNAME") ?? "";
@@ -55,9 +53,9 @@ export const NY_2027_PROMPT = [
   "0.0-1.5s: The person stands centered, facing the camera, holding a small metal lighter, the single 2026 sign behind them.",
   "1.5-2.5s: They flick the lighter open and a small flame appears.",
   "2.5-3.5s: Still facing the camera, they toss the lit lighter backward over their shoulder toward the single 2026 sign.",
-  "3.5-4.5s: That one sign explodes in a bright orange fireball. When the fire clears, the SAME single sign now shows exactly four digits: 2 0 2 7, burning. No second sign appears.",
-  "4.5-5.5s: The person puts on black sunglasses.",
-  "5.5-8.0s: Slow motion: the person walks toward the camera, sunglasses on, getting closer, while fireworks burst above the burning 2027 sign. The top of the frame stays clear sky.",
+  "3.5-4.5s: That one sign explodes in a bright orange fireball. When the fire clears, the SAME single sign now shows exactly four digits: 2 0 2 7, burning. The last digit changes from 6 to 7. No second sign appears.",
+  "4.5-5.5s: The person puts on black sunglasses. The sign behind them clearly reads 2027.",
+  "5.5-8.0s: Slow motion: the person walks toward the camera, sunglasses on, getting closer, while fireworks burst above the burning 2027 sign. The sign stays 2027 for the rest of the video and never returns to 2026. The top of the frame stays clear sky.",
   "No letters, no captions, no watermark. The only digits are 2026 before the explosion and 2027 after it.",
 ].join(" ");
 
@@ -361,7 +359,7 @@ async function advance(order: Order): Promise<Order> {
     const rawPath = `${order.id}/raw.mp4`;
     const { error: rawErr } = await db.storage.from(BUCKET).upload(rawPath, raw, { contentType: "video/mp4", upsert: true });
     if (rawErr) throw new Error(`raw upload: ${rawErr.message}`);
-    // fal must fetch the source clip. The model CDN URL is public; a private signed URL is not reliable for that fetch.
+    // The overlay API fetches the public model URL and composites the alpha WebM with ffmpeg.
     const bytes = await overlayVideo(poll.videoUri);
     const { error } = await db.storage.from(BUCKET).upload(videoPath, bytes, { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`upload: ${error.message}`);
@@ -443,56 +441,18 @@ async function composeStartFrame(orderId: string, mimeType: string, bytes: Uint8
 }
 
 async function overlayVideo(mainUrl: string): Promise<Uint8Array> {
-  if (!FAL_KEY) throw new Error("FAL_KEY missing for overlay");
-  // The alpha WebM was composited as opaque black by fal overlay-video, so the delivered file uses a green-screen overlay and chroma key.
-  return await runFalOverlay({
-    main_video_url: mainUrl,
-    overlay_video_url: OVERLAY_GREEN,
-    x_percent: 50,
-    y_percent: 50,
-    scale_percent: 100,
-    opacity: 1,
-    enable_chroma_key: true,
-    chroma_key_color: "#00FF00",
-    blend_mode: "normal",
-    audio_source: "main",
-    shortest: false,
-  });
-}
-
-async function runFalOverlay(input: Record<string, unknown>): Promise<Uint8Array> {
-  const endpoint = "fal-ai/workflow-utilities/overlay-video";
-  const submit = await fetch(`https://queue.fal.run/${endpoint}`, {
+  const res = await fetch(`${SITE_ORIGIN}/api/ny-overlay`, {
     method: "POST",
-    headers: { Authorization: `Key ${FAL_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify(input),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ videoUrl: mainUrl }),
   });
-  const submitText = await submit.text();
-  if (!submit.ok) throw new Error(`overlay submit ${submit.status}: ${submitText.slice(0, 300)}`);
-  const submitted = JSON.parse(submitText);
-  const responseUrl = String(submitted?.response_url || "");
-  if (!responseUrl) throw new Error("overlay response_url missing");
-  const started = Date.now();
-  while (Date.now() - started < 90_000) {
-    const st = await fetch(`${responseUrl}/status`, { headers: { Authorization: `Key ${FAL_KEY}` } });
-    const stText = await st.text();
-    if (!st.ok) throw new Error(`overlay status ${st.status}: ${stText.slice(0, 200)}`);
-    const status = JSON.parse(stText);
-    if (status?.status === "COMPLETED") {
-      if (status?.error) throw new Error(`overlay: ${String(status.error).slice(0, 300)}`);
-      const res = await fetch(responseUrl, { headers: { Authorization: `Key ${FAL_KEY}` } });
-      const text = await res.text();
-      if (!res.ok) throw new Error(`overlay result ${res.status}: ${text.slice(0, 300)}`);
-      const data = JSON.parse(text);
-      const url = data?.video?.url ?? data?.video_url ?? "";
-      if (!url) throw new Error(`overlay missing video: ${text.slice(0, 200)}`);
-      const file = await fetch(url);
-      if (!file.ok) throw new Error(`overlay download ${file.status}`);
-      return new Uint8Array(await file.arrayBuffer());
-    }
-    await new Promise((r) => setTimeout(r, 1500));
+  if (!res.ok) {
+    const detail = (await res.text()).slice(0, 300);
+    throw new Error(`ffmpeg overlay failed: ${res.status} ${detail}`);
   }
-  throw new Error("overlay timed out");
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length < 20_000) throw new Error("ffmpeg overlay returned an empty video");
+  return bytes;
 }
 
 async function loadAuthorized(orderId: string, key: string, req: Request): Promise<Order> {
