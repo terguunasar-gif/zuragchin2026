@@ -1,0 +1,198 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AlertCircle, ArrowLeft, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Share2 } from 'lucide-react';
+import BrandMark from '../components/BrandMark';
+import { saveVideoToDevice } from '../lib/browserEnv';
+import {
+  forgetPublicVideo, publicAiVideoApi, PublicVideoState, recallPublicVideo, rememberPublicVideo, shrinkPhoto,
+} from '../lib/publicAiVideo';
+
+type Step = 'upload' | 'pay' | 'generating' | 'ready' | 'failed';
+
+export default function PublicAiVideoPage() {
+  const [params] = useSearchParams();
+  const [step, setStep] = useState<Step>('upload');
+  const [price, setPrice] = useState(3000);
+  const [preview, setPreview] = useState('');
+  const [adult, setAdult] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [order, setOrder] = useState<PublicVideoState | null>(null);
+  const [saved, setSaved] = useState('');
+  const poll = useRef<ReturnType<typeof setInterval> | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const stopPoll = () => { if (poll.current) { clearInterval(poll.current); poll.current = null; } };
+  useEffect(() => () => stopPoll(), []);
+
+  useEffect(() => {
+    publicAiVideoApi.offer().then(o => setPrice(o.price)).catch(() => {});
+    const orderId = params.get('order') || '';
+    const key = params.get('key') || '';
+    const savedJob = orderId && key ? { orderId, key } : recallPublicVideo();
+    if (!savedJob) return;
+    publicAiVideoApi.status(savedJob.orderId, savedJob.key)
+      .then(s => { rememberPublicVideo(s.orderId, s.key); applyState(s); })
+      .catch(() => forgetPublicVideo());
+    // Restore a saved order once on load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params]);
+
+  function applyState(s: PublicVideoState) {
+    setOrder(s);
+    if (s.status === 'pending_payment') { setStep('pay'); startPoll(s.orderId, s.key); }
+    else if (s.status === 'paid' || s.status === 'processing') { setStep('generating'); startPoll(s.orderId, s.key); }
+    else if (s.status === 'done') { stopPoll(); setStep('ready'); }
+    else if (s.status === 'failed') { stopPoll(); setStep('failed'); setError(s.error); }
+    else if (s.status === 'expired') { stopPoll(); setStep('upload'); setError('Захиалгын хугацаа дууссан. Дахин эхлүүлнэ үү.'); }
+  }
+
+  function startPoll(orderId: string, key: string) {
+    stopPoll();
+    poll.current = setInterval(() => {
+      publicAiVideoApi.status(orderId, key).then(applyState).catch(() => {});
+    }, 3000);
+  }
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    setError('');
+    try {
+      setPreview(await shrinkPhoto(file));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Зураг уншиж чадсангүй');
+    }
+  }
+
+  async function pay() {
+    if (!preview) { setError('Эхлээд зургаа оруулна уу'); return; }
+    if (!adult) { setError('Зураг насанд хүрсэн хүнийх болохыг батална уу'); return; }
+    setBusy(true); setError('');
+    try {
+      const s = await publicAiVideoApi.invoice(preview);
+      rememberPublicVideo(s.orderId, s.key);
+      applyState(s);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Нэхэмжлэх үүсгэж чадсангүй');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retry() {
+    if (!order) return;
+    setBusy(true); setError('');
+    try {
+      applyState(await publicAiVideoApi.retry(order.orderId, order.key));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Дахин оролдож чадсангүй');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const shareUrl = order
+    ? `${window.location.origin}/ai-video/try?order=${encodeURIComponent(order.orderId)}&key=${encodeURIComponent(order.key)}`
+    : window.location.href;
+
+  return (
+    <div className="min-h-screen bg-stone-950 text-white">
+      <header className="border-b border-white/10 px-4 py-3 flex items-center gap-3">
+        <Link to="/" className="text-stone-400 hover:text-white" aria-label="Нүүр"><ArrowLeft className="w-5 h-5" /></Link>
+        <BrandMark />
+      </header>
+      <main className="max-w-md mx-auto px-4 py-6 pb-24">
+        <p className="text-fuchsia-300 text-xs font-semibold mb-2">Шинэ он 2027</p>
+        <h1 className="text-2xl font-extrabold">Зургаа оруулаад видео бүтээнэ</h1>
+        <p className="text-stone-400 text-sm mt-2">Цомог хэрэггүй. Нэг зураг оруулаад {price.toLocaleString()}₮ төлнө. Төлбөрийн дараа 8 секундын босоо видео гарна.</p>
+
+        {step === 'upload' && (
+          <div className="mt-6 space-y-4">
+            <button type="button" onClick={() => fileRef.current?.click()}
+              className="w-full aspect-[3/4] rounded-3xl border border-dashed border-white/20 bg-white/[0.03] overflow-hidden flex flex-col items-center justify-center gap-2">
+              {preview ? <img src={preview} alt="Сонгосон зураг" className="w-full h-full object-cover" /> : (
+                <>
+                  <ImagePlus className="w-8 h-8 text-fuchsia-300" />
+                  <span className="text-sm text-stone-300">Зураг оруулах</span>
+                </>
+              )}
+            </button>
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
+              onChange={e => onFile(e.target.files?.[0])} />
+            <label className="flex items-start gap-2 text-sm text-stone-300">
+              <input type="checkbox" checked={adult} onChange={e => setAdult(e.target.checked)} className="mt-1 accent-amber-500" />
+              Зураг дээрх хүн насанд хүрсэн бөгөөд би өөрөө эсвэл зөвшөөрөлтэй хүн.
+            </label>
+            <button type="button" onClick={pay} disabled={busy}
+              className="w-full bg-gradient-to-r from-fuchsia-500 to-amber-500 text-stone-950 font-bold rounded-2xl py-3 disabled:opacity-60">
+              {busy ? 'Нэхэмжлэх үүсгэж байна…' : `Төлөөд үүсгэх · ${price.toLocaleString()}₮`}
+            </button>
+          </div>
+        )}
+
+        {step === 'pay' && order && (
+          <div className="mt-6 text-center space-y-4">
+            <div className="inline-flex items-center gap-2 text-amber-300 text-sm"><RefreshCw className="w-4 h-4 animate-spin" /> Төлбөр хүлээж байна…</div>
+            <p className="text-2xl font-bold">₮{order.amount.toLocaleString()}</p>
+            {order.urls?.length > 0 && (
+              <div className="grid grid-cols-3 gap-2">
+                {order.urls.map((u, i) => (
+                  <a key={i} href={u.link} className="flex flex-col items-center gap-1.5 bg-white/5 border border-white/10 rounded-xl p-2.5 text-xs text-stone-300">
+                    {u.logo ? <img src={u.logo} alt="" className="w-9 h-9 rounded-lg" /> : <div className="w-9 h-9 rounded-lg bg-white/10" />}
+                    <span className="leading-tight line-clamp-2">{u.name}</span>
+                  </a>
+                ))}
+              </div>
+            )}
+            {order.qrImage && (
+              <div className="bg-white rounded-2xl p-4 inline-block">
+                <img src={`data:image/png;base64,${order.qrImage}`} alt="QPay QR" className="w-56 h-56" />
+              </div>
+            )}
+            <p className="text-stone-400 text-sm">Банкны аппаараа QR уншуулж төлнө үү. Төлсний дараа видео үүсэж эхэлнэ.</p>
+          </div>
+        )}
+
+        {step === 'generating' && (
+          <div className="mt-10 flex flex-col items-center gap-3 text-center">
+            <Loader2 className="w-8 h-8 text-fuchsia-300 animate-spin" />
+            <p className="font-semibold">Видео бүтээж байна…</p>
+            <p className="text-stone-400 text-sm">1–3 минут болно. Энэ хуудсыг хааж болно, буцаж ирээд үргэлжилнэ.</p>
+          </div>
+        )}
+
+        {step === 'ready' && order?.videoUrl && (
+          <div className="mt-6 space-y-3">
+            <div className="flex items-center gap-2 text-green-400"><CheckCircle2 className="w-5 h-5" /> <span className="font-semibold">Бэлэн боллоо!</span></div>
+            <video src={order.videoUrl} controls autoPlay loop playsInline className="w-full rounded-3xl border border-white/10 bg-black" />
+            <button type="button" onClick={async () => {
+              const r = await saveVideoToDevice(order.videoUrl, 'zuragchin-shine-on-2027.mp4');
+              setSaved(r === 'manual' ? 'Видеог шинэ цонхонд нээлээ. Удаа дарж хадгална уу.' : 'Татаж авлаа');
+            }} className="w-full flex items-center justify-center gap-2 bg-amber-500 text-stone-950 font-bold rounded-2xl py-3">
+              <Download className="w-5 h-5" /> Татаж авах
+            </button>
+            <button type="button" onClick={async () => {
+              const data = { title: 'Шинэ он 2027', text: 'Миний шинэ жилийн видео', url: shareUrl };
+              try { if (navigator.share) { await navigator.share(data); return; } } catch { return; }
+              window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, '_blank', 'noopener,noreferrer');
+            }} className="w-full flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+              <Share2 className="w-5 h-5" /> Хуваалцах
+            </button>
+            {saved && <p className="text-stone-400 text-xs text-center">{saved}</p>}
+          </div>
+        )}
+
+        {step === 'failed' && (
+          <div className="mt-6 space-y-3">
+            <p className="text-red-300 text-sm flex items-start gap-2"><AlertCircle className="w-4 h-4 mt-0.5" /> {error || order?.error || 'Видео бүтсэнгүй'}</p>
+            {order?.canRetry && (
+              <button type="button" onClick={retry} disabled={busy} className="w-full bg-white/10 rounded-2xl py-3 font-semibold">Дахин оролдох</button>
+            )}
+          </div>
+        )}
+
+        {error && step !== 'failed' && <p className="text-red-400 text-sm mt-4">{error}</p>}
+      </main>
+    </div>
+  );
+}

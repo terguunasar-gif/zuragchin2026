@@ -25,6 +25,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { countPeople, downloadVeo, glamVideoPrompt, imageDims, pollVeo, startVeo, usingFal, VERTICAL_FRAMING, videoAspectFor } from "../ai-booth/veo.ts";
 import { generateImage } from "../ai-booth/gemini.ts";
+import { routePublic } from "./public.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -89,6 +90,7 @@ Deno.serve(async (req: Request) => {
     const url = new URL(req.url);
     const path = url.pathname.replace(/^\/functions\/v1\/album-video/, "").replace(/^\/album-video/, "") || "/";
 
+    if (path === "/public" || path.startsWith("/public/")) return await routePublic(req, path);
     if (req.method === "GET" && path === "/templates") return json(await listTemplates());
     if (req.method === "POST" && path === "/start") return json(await start(req, await readJson(req)));
     if (req.method === "GET" && path.startsWith("/status/")) return json(await status(req, path.slice("/status/".length)));
