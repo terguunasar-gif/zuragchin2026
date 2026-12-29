@@ -1,8 +1,10 @@
 // Нүүр хуудасны «Шинэ он 2027» видео: цомоггүй, эхлээд QPay, дараа нь fal.ai.
-// Үнэгүй үүсгэлт байхгүй. Overlay (гарчиг, лого) Edge Function дээр FFmpeg байхгүй тул хийхгүй.
+// Эхлээд Gemini-ээр нэг цэвэр «2026» самбартай эх кадр, дараа нь image-to-video.
+// Бэлэн видеонд лого + «Шинэ жилийн мэнд хүргэе!» overlay-г fal overlay-video-оор наана.
 
 import { createClient, SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { downloadVeo, pollVeo, startVeo, usingFal } from "../ai-booth/veo.ts";
+import { generateImage } from "../ai-booth/gemini.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,7 +16,12 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
+const IMAGE_MODEL = Deno.env.get("GEMINI_IMAGE_MODEL") ?? "gemini-3.1-flash-image";
 const VIDEO_MODEL = Deno.env.get("FAL_VIDEO_MODEL") || "google/gemini-omni-flash/v1.2/image-to-video";
+const FAL_KEY = Deno.env.get("FAL_KEY") ?? "";
+const SITE_ORIGIN = (Deno.env.get("PUBLIC_SITE_ORIGIN") || "https://www.zuragchin.mn").replace(/\/+$/, "");
+const OVERLAY_WEBM = `${SITE_ORIGIN}/assets/ny2027_overlay.webm`;
+const OVERLAY_GREEN = `${SITE_ORIGIN}/assets/ny2027_overlay_green.mp4`;
 
 const QPAY_BASE = (Deno.env.get("QPAY_BASE_URL") || "https://merchant.qpay.mn/v2").replace(/\/+$/, "");
 const QPAY_USERNAME = Deno.env.get("QPAY_USERNAME") ?? "";
@@ -31,16 +38,28 @@ const SIGNED_SECONDS = 60 * 60;
 
 const db: SupabaseClient = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
-/** Production prompt. Outfit parentheses removed so the uploaded person's clothes stay. */
+/** Start-frame edit: one correct 2026 sign, person facing camera, clothes unchanged. */
+export const NY_2027_START_PROMPT = [
+  "Edit the uploaded photo into one vertical 9:16 photorealistic night-street frame.",
+  "Keep the person's exact face, facial features, hairstyle, skin tone, body and clothing unchanged.",
+  "The person stands centered, full body visible, facing the camera, holding a small metal lighter.",
+  "Behind them is exactly ONE large orange neon sign. The sign shows exactly four digits, left to right: 2, 0, 2, 6. It reads 2026.",
+  "There is only one sign. Do not add a second sign, stacked signs, extra numbers, letters, captions, logos or watermarks.",
+  "Wet reflective street, colorful city bokeh, dark night sky with clear empty space at the top of the frame.",
+].join(" ");
+
+/** Production prompt. Outfit stays whatever the uploaded person wears. */
 export const NY_2027_PROMPT = [
-  'Cinematic vertical 9:16 night-street scene, 8 seconds. The person from the input photo is the main character: keep their exact face, facial features, hairstyle, skin tone, body and outfit unchanged throughout the whole video. Photorealistic, film look, wet reflective street, colorful city lights bokeh, dark night sky.',
-  '0.0-1.5s: The person stands centered, full body visible from head to feet, facing the camera, in front of a huge glowing neon sign of the digits "2026" towering behind them, holding a small metal lighter.',
-  '1.5-2.5s: They flick the lighter open and a small flame appears.',
-  '2.5-3.5s: Without turning around, still facing the camera with a cool look, they casually toss the lit lighter backward over their shoulder toward the "2026" sign behind them.',
-  '3.5-4.5s: The "2026" explodes in a big bright orange fireball with sparks and smoke; when the fire clears the sign is a burning "2027" with flames on the digits.',
-  '4.5-5.5s: The person puts on black sunglasses, cool and unbothered.',
-  '5.5-8.0s: Slow motion: the person walks forward toward the camera with a confident stride, sunglasses on, getting noticeably bigger in the frame with each step, moving away from the burning "2027" behind them. Colorful fireworks and salutes burst in the dark sky above the "2027". The top of the frame stays clear sky for a text overlay added later.',
-  'Camera stays fixed at the end so the person approaches it. No letters, no captions, no watermark; only the digits 2026 and 2027 appear.',
+  "Cinematic vertical 9:16 night-street scene, 8 seconds. The first frame is the input image: keep that exact person, face, hair, clothing, and the single neon sign.",
+  "The person faces the camera at the start. Keep their exact face, hairstyle, skin tone, body and outfit unchanged for the whole video.",
+  "There is exactly ONE neon sign in the scene. At the start it shows exactly four digits: 2 0 2 6. Do not add another sign, stacked signs, extra numbers, letters, captions or logos.",
+  "0.0-1.5s: The person stands centered, facing the camera, holding a small metal lighter, the single 2026 sign behind them.",
+  "1.5-2.5s: They flick the lighter open and a small flame appears.",
+  "2.5-3.5s: Still facing the camera, they toss the lit lighter backward over their shoulder toward the single 2026 sign.",
+  "3.5-4.5s: That one sign explodes in a bright orange fireball. When the fire clears, the SAME single sign now shows exactly four digits: 2 0 2 7, burning. No second sign appears.",
+  "4.5-5.5s: The person puts on black sunglasses.",
+  "5.5-8.0s: Slow motion: the person walks toward the camera, sunglasses on, getting closer, while fireworks burst above the burning 2027 sign. The top of the frame stays clear sky.",
+  "No letters, no captions, no watermark. The only digits are 2026 before the explosion and 2027 after it.",
 ].join(" ");
 
 interface Order {
@@ -79,6 +98,7 @@ export async function routePublic(req: Request, path: string): Promise<Response>
     if (req.method === "POST" && path === "/public/invoice") return json(await createInvoice(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/status") return json(await status(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/retry") return json(await retry(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/admin-regen") return json(await adminRegen(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/qpay-callback") {
       const url = new URL(req.url);
       await qpayCallback(url.searchParams.get("order") ?? "", await req.json().catch(() => ({})));
@@ -109,7 +129,7 @@ async function offer() {
     title: "Шинэ он 2027",
     slug: "ny-2027",
     poster: "/assets/template_poster.jpg",
-    overlays: false,
+    overlays: true,
   };
 }
 
@@ -212,6 +232,24 @@ async function status(req: Request, body: Record<string, unknown>) {
   return view(order);
 }
 
+async function adminRegen(req: Request, body: Record<string, unknown>) {
+  const user = await userFromRequest(req);
+  if (!user) throw new HttpError(401, "Нэвтэрнэ үү");
+  const { data: profile } = await db.from("users").select("role").eq("id", user.id).maybeSingle();
+  const roles: string[] = Array.isArray(profile?.role) ? profile!.role : [String(profile?.role ?? "")];
+  if (!roles.includes("admin")) throw new HttpError(403, "Зөвхөн админ");
+  const orderId = str(body.orderId);
+  if (!isUuid(orderId)) throw new HttpError(404, "Захиалга олдсонгүй");
+  const order = await loadOrder(orderId);
+  if (!order?.paid_at) throw new HttpError(402, "Төлөгдөөгүй захиалга");
+  const { data } = await db.from("public_ai_video_orders")
+    .update({ status: "paid", video_op: "", video_path: "", error: "", updated_at: new Date(Date.now() - 60000).toISOString() })
+    .eq("id", order.id).select("*");
+  const row = (data?.[0] as Order | undefined) ?? order;
+  if (await claimStart(row)) return view(await beginVideo(row));
+  return view(row);
+}
+
 async function retry(req: Request, body: Record<string, unknown>) {
   let order = await loadAuthorized(str(body.orderId), str(body.key), req);
   if (order.status !== "failed") return view(order);
@@ -272,10 +310,11 @@ async function beginVideo(order: Order): Promise<Order> {
     if (error || !blob) throw new Error("Эх зураг олдсонгүй");
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const mimeType = sniffMime(bytes);
+    const start = await composeStartFrame(order.id, mimeType, bytes);
     const op = await startVeo({
       apiKey: GEMINI_API_KEY,
       model: VIDEO_MODEL,
-      image: { mimeType, data: bytesToBase64(bytes) },
+      image: { mimeType: start.mimeType, data: bytesToBase64(start.bytes) },
       prompt: NY_2027_PROMPT,
       durationSeconds: 8,
       aspectRatio: "9:16",
@@ -319,7 +358,13 @@ async function advance(order: Order): Promise<Order> {
   }
   const videoPath = `${order.id}/video.mp4`;
   try {
-    const bytes = await downloadVeo(GEMINI_API_KEY, poll.videoUri);
+    const raw = await downloadVeo(GEMINI_API_KEY, poll.videoUri);
+    const rawPath = `${order.id}/raw.mp4`;
+    const { error: rawErr } = await db.storage.from(BUCKET).upload(rawPath, raw, { contentType: "video/mp4", upsert: true });
+    if (rawErr) throw new Error(`raw upload: ${rawErr.message}`);
+    const rawUrl = (await db.storage.from(BUCKET).createSignedUrl(rawPath, 600)).data?.signedUrl;
+    if (!rawUrl) throw new Error("raw signed url missing");
+    const bytes = await overlayVideo(rawUrl);
     const { error } = await db.storage.from(BUCKET).upload(videoPath, bytes, { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`upload: ${error.message}`);
   } catch (e) {
@@ -371,8 +416,99 @@ async function view(order: Order) {
     videoUrl,
     canRetry: order.status === "failed" && !!order.paid_at && (order.attempts ?? 0) < MAX_ATTEMPTS,
     error: order.status === "failed" ? friendlyError(order.error) : "",
-    overlays: false,
+    overlays: true,
   };
+}
+
+async function composeStartFrame(orderId: string, mimeType: string, bytes: Uint8Array): Promise<{ mimeType: string; bytes: Uint8Array }> {
+  if (!GEMINI_API_KEY) return { mimeType, bytes };
+  try {
+    const result = await generateImage({
+      apiKey: GEMINI_API_KEY,
+      model: IMAGE_MODEL,
+      prompt: NY_2027_START_PROMPT,
+      images: [{ mimeType, data: bytesToBase64(bytes) }],
+      aspectRatio: "9:16",
+      imageSize: "1K",
+      timeoutMs: 60_000,
+    });
+    const out = base64ToBytes(result.image.data);
+    if (out.length < 1000) throw new Error("start frame too small");
+    const startMime = result.image.mimeType || "image/jpeg";
+    const ext = startMime.includes("png") ? "png" : startMime.includes("webp") ? "webp" : "jpg";
+    await db.storage.from(BUCKET).upload(`${orderId}/start.${ext}`, out, { contentType: startMime, upsert: true });
+    return { mimeType: startMime, bytes: out };
+  } catch (e) {
+    console.error("start frame failed, using uploaded photo:", e instanceof Error ? e.message : e);
+    return { mimeType, bytes };
+  }
+}
+
+async function overlayVideo(mainUrl: string): Promise<Uint8Array> {
+  if (!FAL_KEY) throw new Error("FAL_KEY missing for overlay");
+  try {
+    return await runFalOverlay({
+      main_video_url: mainUrl,
+      overlay_video_url: OVERLAY_WEBM,
+      x_percent: 50,
+      y_percent: 50,
+      scale_percent: 100,
+      opacity: 1,
+      blend_mode: "normal",
+      audio_source: "main",
+      shortest: false,
+    });
+  } catch (e) {
+    console.error("alpha overlay failed, trying chroma key:", e instanceof Error ? e.message : e);
+    return await runFalOverlay({
+      main_video_url: mainUrl,
+      overlay_video_url: OVERLAY_GREEN,
+      x_percent: 50,
+      y_percent: 50,
+      scale_percent: 100,
+      opacity: 1,
+      enable_chroma_key: true,
+      chroma_key_color: "#00FF00",
+      blend_mode: "normal",
+      audio_source: "main",
+      shortest: false,
+    });
+  }
+}
+
+async function runFalOverlay(input: Record<string, unknown>): Promise<Uint8Array> {
+  const endpoint = "fal-ai/workflow-utilities/overlay-video";
+  const submit = await fetch(`https://queue.fal.run/${endpoint}`, {
+    method: "POST",
+    headers: { Authorization: `Key ${FAL_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const submitText = await submit.text();
+  if (!submit.ok) throw new Error(`overlay submit ${submit.status}: ${submitText.slice(0, 300)}`);
+  const submitted = JSON.parse(submitText);
+  const responseUrl = String(submitted?.response_url || "");
+  if (!responseUrl) throw new Error("overlay response_url missing");
+  const started = Date.now();
+  while (Date.now() - started < 90_000) {
+    const st = await fetch(`${responseUrl}/status`, { headers: { Authorization: `Key ${FAL_KEY}` } });
+    const stText = await st.text();
+    if (!st.ok) throw new Error(`overlay status ${st.status}: ${stText.slice(0, 200)}`);
+    const status = JSON.parse(stText);
+    if (status?.status === "COMPLETED") {
+      if (status?.error) throw new Error(`overlay: ${String(status.error).slice(0, 300)}`);
+      const res = await fetch(responseUrl, { headers: { Authorization: `Key ${FAL_KEY}` } });
+      const text = await res.text();
+      if (!res.ok) throw new Error(`overlay result ${res.status}: ${text.slice(0, 300)}`);
+      const data = JSON.parse(text);
+      const url = data?.video?.url ?? data?.video_url ?? "";
+      if (!url) throw new Error(`overlay missing video: ${text.slice(0, 200)}`);
+      const file = await fetch(url);
+      if (!file.ok) throw new Error(`overlay download ${file.status}`);
+      return new Uint8Array(await file.arrayBuffer());
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error("overlay timed out");
 }
 
 async function loadAuthorized(orderId: string, key: string, req: Request): Promise<Order> {
