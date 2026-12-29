@@ -27,8 +27,8 @@ async function loadShare(id) {
 
 function pageHtml(id, share) {
   const shareUrl = `${SITE}/v/${id}`;
-  const poster = `${SITE}/api/video-share-media?id=${encodeURIComponent(id)}&kind=poster`;
-  const video = `${SITE}/api/video-share-media?id=${encodeURIComponent(id)}&kind=video`;
+  const poster = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/poster.jpg`;
+  const video = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/video.mp4`;
   const title = 'Шинэ жилийн мэнд хүргэе!';
   const description = 'Миний шинэ жилийн AI видео. Та ч өөрийн зургаасаа ийм видео бүтээгээрэй.';
   const posterSrc = share?.posterUrl ? poster : `${SITE}/assets/template_poster.jpg`;
@@ -40,13 +40,15 @@ function pageHtml(id, share) {
   <title>${escapeHtml(title)} — Zuragchin.mn</title>
   <meta name="description" content="${escapeHtml(description)}" />
   <link rel="canonical" href="${escapeHtml(shareUrl)}" />
-  <meta property="og:type" content="video.other" />
+  <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Zuragchin.mn" />
   <meta property="og:locale" content="mn_MN" />
   <meta property="og:url" content="${escapeHtml(shareUrl)}" />
   <meta property="og:title" content="${escapeHtml(title)}" />
   <meta property="og:description" content="${escapeHtml(description)}" />
   <meta property="og:image" content="${escapeHtml(posterSrc)}" />
+  <meta property="og:image:secure_url" content="${escapeHtml(posterSrc)}" />
+  <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="720" />
   <meta property="og:image:height" content="1280" />
   <meta property="og:video" content="${escapeHtml(video)}" />
@@ -116,7 +118,7 @@ export default async function handler(req, res) {
       return;
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.setHeader('Cache-Control', 'public, max-age=300');
     res.status(200).send(pageHtml(id, share));
   } catch (err) {
     res.status(500).send(err instanceof Error ? err.message : 'share failed');

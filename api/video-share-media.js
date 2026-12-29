@@ -14,8 +14,10 @@ async function loadShare(id) {
 }
 
 export default async function handler(req, res) {
-  const id = typeof req.query?.id === 'string' ? req.query.id : '';
-  const kind = req.query?.kind === 'poster' ? 'poster' : 'video';
+  const path = typeof req.url === 'string' ? req.url : '';
+  const pathMatch = path.match(/\/api\/video-share-media\/([A-Za-z0-9]{12,24})\/(poster\.jpg|video\.mp4)/);
+  const id = pathMatch?.[1] || (typeof req.query?.id === 'string' ? req.query.id : '');
+  const kind = pathMatch?.[2] === 'poster.jpg' || req.query?.kind === 'poster' ? 'poster' : 'video';
   if (!/^[A-Za-z0-9]{12,24}$/.test(id)) {
     res.status(404).json({ error: 'not found' });
     return;
