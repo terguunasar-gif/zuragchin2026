@@ -23,6 +23,8 @@ export interface PublicVideoState {
   qrText: string;
   urls: { name: string; description?: string; link: string; logo?: string }[];
   videoUrl: string;
+  shareId: string;
+  shareUrl: string;
   canRetry: boolean;
   error: string;
   overlays: boolean;

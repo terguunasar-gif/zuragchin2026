@@ -75,6 +75,8 @@ interface Order {
   paid_at: string | null;
   input_path: string;
   video_path: string;
+  poster_path: string;
+  share_id: string;
   video_op: string;
   attempts: number;
   error: string;
@@ -92,6 +94,7 @@ class HttpError extends Error {
 export async function routePublic(req: Request, path: string): Promise<Response> {
   try {
     if (req.method === "GET" && path === "/public/offer") return json(await offer());
+    if (req.method === "GET" && path === "/public/share") return json(await publicShare(req));
     if (req.method === "POST" && path === "/public/invoice") return json(await createInvoice(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/status") return json(await status(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/retry") return json(await retry(req, await readJson(req)));
@@ -363,15 +366,21 @@ async function advance(order: Order): Promise<Order> {
     const bytes = await overlayVideo(poll.videoUri);
     const { error } = await db.storage.from(BUCKET).upload(videoPath, bytes, { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`upload: ${error.message}`);
+    try {
+      await savePoster(order.id, videoPath);
+    } catch (posterErr) {
+      console.error("poster save failed:", posterErr instanceof Error ? posterErr.message : posterErr);
+    }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("public video save failed:", msg);
     await db.from("public_ai_video_orders").update({ error: msg.slice(0, 1000), updated_at: now() }).eq("id", order.id);
     return order;
   }
-  const patch = { status: "done", video_path: videoPath, video_op: "", error: "", updated_at: now() };
+  const shareId = order.share_id || await allocateShareId(order.id);
+  const patch = { status: "done", video_path: videoPath, share_id: shareId, video_op: "", error: "", updated_at: now() };
   await db.from("public_ai_video_orders").update(patch).eq("id", order.id).eq("status", "processing");
-  return { ...order, ...patch };
+  return { ...order, ...patch, share_id: shareId };
 }
 
 async function webhookAdvance(id: string) {
@@ -395,11 +404,15 @@ async function claimStart(order: Order): Promise<boolean> {
 }
 
 async function view(order: Order) {
+  if (order.status === "done" && order.video_path && order.paid_at) {
+    order = await ensureShare(order);
+  }
   let videoUrl = "";
   if (order.status === "done" && order.video_path && order.paid_at) {
     const { data } = await db.storage.from(BUCKET).createSignedUrl(order.video_path, SIGNED_SECONDS);
     videoUrl = data?.signedUrl ?? "";
   }
+  const shareId = order.status === "done" ? (order.share_id || "") : "";
   return {
     orderId: order.id,
     key: order.access_key,
@@ -410,9 +423,94 @@ async function view(order: Order) {
     qrText: order.status === "pending_payment" ? order.qpay_qr_text : "",
     urls: order.status === "pending_payment" && Array.isArray(order.qpay_urls) ? order.qpay_urls : [],
     videoUrl,
+    shareId,
+    shareUrl: shareId ? `${SITE_ORIGIN}/v/${shareId}` : "",
     canRetry: order.status === "failed" && !!order.paid_at && (order.attempts ?? 0) < MAX_ATTEMPTS,
     error: order.status === "failed" ? friendlyError(order.error) : "",
     overlays: true,
+  };
+}
+
+const SHARE_ALPHABET = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SHARE_SIGNED_SECONDS = 7 * 24 * 60 * 60;
+
+function newShareId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (const b of bytes) out += SHARE_ALPHABET[b % SHARE_ALPHABET.length];
+  return out;
+}
+
+async function allocateShareId(orderId: string): Promise<string> {
+  for (let i = 0; i < 6; i++) {
+    const shareId = newShareId();
+    const { data, error } = await db.from("public_ai_video_orders")
+      .update({ share_id: shareId, updated_at: now() })
+      .eq("id", orderId)
+      .eq("share_id", "")
+      .select("share_id")
+      .maybeSingle();
+    if (!error && data?.share_id) return data.share_id;
+    const current = await loadOrder(orderId);
+    if (current?.share_id) return current.share_id;
+  }
+  throw new Error("share id allocation failed");
+}
+
+async function savePoster(orderId: string, videoPath: string) {
+  const { data } = await db.storage.from(BUCKET).createSignedUrl(videoPath, 600);
+  if (!data?.signedUrl) throw new Error("poster source missing");
+  const res = await fetch(`${SITE_ORIGIN}/api/ny-poster`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ videoUrl: data.signedUrl }),
+  });
+  if (!res.ok) throw new Error(`poster failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length < 1000) throw new Error("poster too small");
+  const posterPath = `${orderId}/poster.jpg`;
+  const { error } = await db.storage.from(BUCKET).upload(posterPath, bytes, { contentType: "image/jpeg", upsert: true });
+  if (error) throw new Error(`poster upload: ${error.message}`);
+  await db.from("public_ai_video_orders").update({ poster_path: posterPath, updated_at: now() }).eq("id", orderId);
+}
+
+async function ensureShare(order: Order): Promise<Order> {
+  let next = order;
+  if (!next.share_id) {
+    const shareId = await allocateShareId(next.id);
+    next = { ...next, share_id: shareId };
+  }
+  if (!next.poster_path && next.video_path) {
+    try {
+      await savePoster(next.id, next.video_path);
+      next = (await loadOrder(next.id)) ?? next;
+    } catch (e) {
+      console.error("share poster failed:", e instanceof Error ? e.message : e);
+    }
+  }
+  return next;
+}
+
+async function publicShare(req: Request) {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  if (!/^[A-Za-z0-9]{12,24}$/.test(id)) throw new HttpError(404, "Видео олдсонгүй");
+  const { data } = await db.from("public_ai_video_orders").select("*").eq("share_id", id).maybeSingle<Order>();
+  if (!data || data.status !== "done" || !data.paid_at || !data.video_path) throw new HttpError(404, "Видео олдсонгүй");
+  const order = await ensureShare(data);
+  const { data: video } = await db.storage.from(BUCKET).createSignedUrl(order.video_path, SHARE_SIGNED_SECONDS);
+  let posterUrl = "";
+  if (order.poster_path) {
+    const { data: poster } = await db.storage.from(BUCKET).createSignedUrl(order.poster_path, SHARE_SIGNED_SECONDS);
+    posterUrl = poster?.signedUrl ?? "";
+  }
+  return {
+    shareId: order.share_id,
+    title: order.template_title || "Шинэ он 2027",
+    videoUrl: video?.signedUrl ?? "",
+    posterUrl,
+    width: 720,
+    height: 1280,
   };
 }
 

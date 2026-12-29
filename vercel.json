@@ -32,6 +32,7 @@
     { "src": "^/ai-booth/?$", "dest": "/ai-booth.html" },
     { "src": "^/ai-video/?$", "dest": "/app.html" },
     { "src": "^/ai-video/try/?$", "dest": "/app.html" },
+    { "src": "^/v/([A-Za-z0-9]{12,24})/?$", "dest": "/api/video-share?id=$1" },
     { "src": "^/terms/?$", "dest": "/terms.html" },
     { "src": "^/privacy/?$", "dest": "/privacy.html" },
     { "src": "^/contact/?$", "dest": "/contact.html" },
@@ -57,6 +58,13 @@
     "api/ny-overlay.js": {
       "maxDuration": 60,
       "includeFiles": "node_modules/ffmpeg-static/ffmpeg"
+    },
+    "api/ny-poster.js": {
+      "maxDuration": 30,
+      "includeFiles": "node_modules/ffmpeg-static/ffmpeg"
+    },
+    "api/video-share-media.js": {
+      "maxDuration": 30
     }
   },
   "headers": [
