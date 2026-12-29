@@ -27,8 +27,8 @@ async function loadShare(id) {
 
 function pageHtml(id, share, fresh) {
   const shareUrl = fresh ? `${SITE}/v2/${id}` : `${SITE}/v/${id}`;
-  const poster = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/poster.jpg?v=2`;
-  const video = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/video.mp4`;
+  const poster = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/poster.jpg?v=3`;
+  const video = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/video.mp4?v=3`;
   const title = 'Шинэ жилийн мэнд хүргэе!';
   const description = 'Миний шинэ жилийн AI видео. Та ч өөрийн зургаасаа ийм видео бүтээгээрэй.';
   const posterSrc = share?.posterUrl ? poster : `${SITE}/assets/template_poster.jpg`;
