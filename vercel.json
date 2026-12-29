@@ -16,6 +16,8 @@
   ],
   "routes": [
     { "handle": "filesystem" },
+    { "src": "^/api/video-share-media/([A-Za-z0-9]{12,24})/poster\\.jpg$", "dest": "/api/video-share-media?id=$1&kind=poster" },
+    { "src": "^/api/video-share-media/([A-Za-z0-9]{12,24})/video\\.mp4$", "dest": "/api/video-share-media?id=$1&kind=video" },
     { "src": "^/api/(.*)$", "dest": "/api/$1" },
     { "src": "^/assets/(.*)$", "dest": "/assets/$1" },
     { "src": "^/(favicon\\.ico|favicon\\.svg|favicon-32\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|icon-maskable-192\\.png|icon-maskable-512\\.png|og-image\\.png|site\\.webmanifest|robots\\.txt|sitemap\\.xml|offline\\.html|sw\\.js|registerSW\\.js)$", "dest": "/$1" },
