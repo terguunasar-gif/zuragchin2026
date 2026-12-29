@@ -113,7 +113,7 @@ export default function AdminAlbumsTab() {
       albumIds.length
         ? fetchAllPages((from, to) => supabase.from('purchases').select('album_id,gross_amount,qpay_fee_amount,platform_fee_amount,owner_amount,photographer_pool_amount,photographer_id').eq('payment_status', 'paid').in('album_id', albumIds).order('id').range(from, to), 200000)
         : Promise.resolve({ data: [], error: null }),
-      fetchAllPages((from, to) => supabase.from('payout_requests').select('id,user_id,amount,status,bank_info,admin_note,requested_at,processed_at,users(name)').order('requested_at', { ascending: false }).range(from, to)),
+      fetchAllPages((from, to) => supabase.from('payout_requests').select('id,user_id,amount,status,bank_info,admin_note,requested_at,processed_at,invoice_number,users(name)').order('requested_at', { ascending: false }).range(from, to)),
       fetchAllPages((from, to) => supabase.from('wallets').select('user_id,pending_balance,settled_balance').order('user_id').range(from, to)),
     ]);
 
@@ -153,6 +153,7 @@ export default function AdminAlbumsTab() {
       id: string; user_id: string; amount: number; status: string;
       bank_info: { bank_name?: string; account_number?: string; account_holder?: string } | null;
       admin_note: string; requested_at: string; processed_at: string | null;
+      invoice_number: string | null;
       users: { name: string } | { name: string }[] | null;
     }[];
     const buckets = payoutBuckets(payoutList);
@@ -182,6 +183,7 @@ export default function AdminAlbumsTab() {
       accountHolder: p.bank_info?.account_holder ?? '',
       adminNote: p.admin_note ?? '',
       at: p.processed_at || p.requested_at,
+      invoiceNumber: p.invoice_number ?? '',
     }));
     setPayoutRows(history);
 

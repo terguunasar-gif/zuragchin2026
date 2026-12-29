@@ -11,6 +11,7 @@ import AlbumPolicySetting from './AlbumPolicySetting';
 import HomeVideosSetting from './HomeVideosSetting';
 import CameraUploadSetting from './CameraUploadSetting';
 import PricingSetting from './PricingSetting';
+import InvoiceNumberLine from '../../components/InvoiceNumberLine';
 
 interface PlatformWallet {
   balance: number;
@@ -27,6 +28,7 @@ interface PayoutRequest {
   admin_note: string;
   requested_at: string;
   processed_at: string | null;
+  invoice_number: string | null;
   users: { name: string; email: string } | null;
 }
 
@@ -79,7 +81,7 @@ export default function AdminPlatformTab() {
       supabase.from('platform_wallet').select('balance,total_earned,updated_at').maybeSingle(),
       supabase
         .from('payout_requests')
-        .select('id,user_id,amount,status,bank_info,admin_note,requested_at,processed_at,users(name,email)')
+        .select('id,user_id,amount,status,bank_info,admin_note,requested_at,processed_at,invoice_number,users(name,email)')
         .order('requested_at', { ascending: false }),
     ]);
     setPlatformWallet(pwRes.data ?? null);
@@ -324,6 +326,7 @@ export default function AdminPlatformTab() {
                         <p className="text-stone-600 text-xs">
                           {new Date(req.requested_at).toLocaleDateString('mn-MN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
                         </p>
+                        {req.invoice_number && <InvoiceNumberLine value={req.invoice_number} compact />}
                         {req.admin_note && (
                           <p className="text-stone-400 text-xs italic bg-white/5 rounded-lg px-3 py-1.5 mt-1">
                             {req.admin_note}

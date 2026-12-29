@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import PayoutTransferHelper from '../../components/PayoutTransferHelper';
+import InvoiceNumberLine from '../../components/InvoiceNumberLine';
 
 interface PayoutRequest {
   id: string;
@@ -15,6 +16,7 @@ interface PayoutRequest {
   admin_note: string;
   requested_at: string;
   processed_at: string | null;
+  invoice_number: string | null;
   user_name: string;
   user_email: string;
 }
@@ -44,19 +46,23 @@ export default function AdminPayoutsTab() {
     setLoading(true);
     const { data } = await supabase
       .from('payout_requests')
-      .select('id,user_id,amount,status,bank_info,admin_note,requested_at,processed_at,users(name,email)')
+      .select('id,user_id,amount,status,bank_info,admin_note,requested_at,processed_at,invoice_number,users(name,email)')
       .order('requested_at', { ascending: false });
 
     const rows: PayoutRequest[] = (data ?? []).map((r: {
       id: string; user_id: string; amount: number; status: string;
       bank_info: { bank_name: string; account_number: string; account_holder: string };
       admin_note: string; requested_at: string; processed_at: string | null;
-      users: { name: string; email: string } | null;
-    }) => ({
-      ...r,
-      user_name: r.users?.name ?? 'Unknown',
-      user_email: r.users?.email ?? '',
-    }));
+      invoice_number: string | null;
+      users: { name: string; email: string } | { name: string; email: string }[] | null;
+    }) => {
+      const user = Array.isArray(r.users) ? r.users[0] : r.users;
+      return {
+        ...r,
+        user_name: user?.name ?? 'Unknown',
+        user_email: user?.email ?? '',
+      };
+    });
 
     setPending(rows.filter(r => r.status === 'pending'));
     setHistory(rows.filter(r => r.status !== 'pending'));
@@ -161,6 +167,7 @@ export default function AdminPayoutsTab() {
               <PayoutTransferHelper
                 amount={noteModal.request.amount}
                 payoutId={noteModal.request.id}
+                invoiceNumber={noteModal.request.invoice_number}
                 userName={noteModal.request.user_name}
                 bankName={noteModal.request.bank_info?.bank_name}
                 accountNumber={noteModal.request.bank_info?.account_number}
@@ -172,6 +179,11 @@ export default function AdminPayoutsTab() {
                 <p className="text-stone-300">{noteModal.request.user_name}</p>
                 <p className="text-stone-300 text-xs">{noteModal.request.bank_info?.bank_name} · <span className="font-mono text-white select-all">{noteModal.request.bank_info?.account_number}</span></p>
                 <p className="text-stone-500 text-xs">Дансны эзэн: {noteModal.request.bank_info?.account_holder}</p>
+                {noteModal.request.invoice_number && (
+                  <div className="pt-1">
+                    <InvoiceNumberLine value={noteModal.request.invoice_number} />
+                  </div>
+                )}
               </div>
             )}
 
@@ -261,6 +273,7 @@ function PayoutRow({ req, processing, onApprove, onReject }: {
           <p className="text-stone-600 text-xs">
             {new Date(req.requested_at).toLocaleDateString('mn-MN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
           </p>
+          {req.invoice_number && <InvoiceNumberLine value={req.invoice_number} compact />}
           {req.admin_note && (
             <p className="text-stone-400 text-xs italic bg-stone-950/30 rounded-lg px-3 py-1.5 mt-1">
               Admin: {req.admin_note}

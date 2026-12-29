@@ -8,6 +8,7 @@ import {
 interface Props {
   amount: number | string;
   payoutId: string;
+  invoiceNumber?: string | null;
   userName: string;
   bankName?: string;
   accountNumber?: string;
@@ -15,12 +16,13 @@ interface Props {
 }
 
 export default function PayoutTransferHelper({
-  amount, payoutId, userName, bankName, accountNumber, accountHolder,
+  amount, payoutId, invoiceNumber, userName, bankName, accountNumber, accountHolder,
 }: Props) {
   const plan = khanBankOpenPlan({ android: isAndroid, ios: isIOS });
   const digits = accountDigits(accountNumber);
   const plainAmount = payoutAmountPlain(amount);
-  const note = payoutTransferNote(payoutId);
+  const invoice = (invoiceNumber ?? '').trim();
+  const note = payoutTransferNote(payoutId, invoice);
   const holder = (accountHolder || '').trim();
   const shownAmount = `₮${Number(amount).toLocaleString()}`;
 
@@ -83,6 +85,15 @@ export default function PayoutTransferHelper({
           copied={copiedKey === 'holder'}
           onCopy={() => { void copy('holder', holder); }}
         />
+        {invoice && (
+          <CopyRow
+            label="Нэхэмжлэлийн дугаар"
+            display={invoice}
+            mono
+            copied={copiedKey === 'invoice'}
+            onCopy={() => { void copy('invoice', invoice); }}
+          />
+        )}
         <CopyRow
           label="Гүйлгээний утга"
           display={note}

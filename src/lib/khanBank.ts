@@ -61,9 +61,25 @@ export function shortPayoutId(id: string): string {
   return (compact.slice(0, 8) || 'payout').toLowerCase();
 }
 
-/** Гүйлгээний утга. Жишээ: Zuragchin таталт #a1b2c3d4 */
-export function payoutTransferNote(payoutId: string): string {
+/** Гүйлгээний утга. Нэхэмжлэлийн дугаар байвал Zuragchin ZRG-YYYYMMDD-NNNN. */
+export function payoutTransferNote(payoutId: string, invoiceNumber?: string | null): string {
+  const invoice = String(invoiceNumber ?? '').trim();
+  if (invoice) return `Zuragchin ${invoice}`;
   return `Zuragchin таталт #${shortPayoutId(payoutId)}`;
+}
+
+/** request_payout RPC-ийн хариунаас нэхэмжлэлийн дугаар. Хуучин uuid хариуг хоосон гэж үзнэ. */
+export function invoiceNumberFromPayoutRpc(data: unknown): string {
+  if (!data || typeof data !== 'object') return '';
+  const value = (data as { invoice_number?: unknown }).invoice_number;
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+export function payoutIdFromRpc(data: unknown): string {
+  if (typeof data === 'string') return data.trim();
+  if (!data || typeof data !== 'object') return '';
+  const value = (data as { id?: unknown }).id;
+  return typeof value === 'string' ? value.trim() : '';
 }
 
 /**

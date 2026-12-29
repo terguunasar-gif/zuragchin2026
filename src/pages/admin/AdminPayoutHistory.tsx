@@ -1,4 +1,5 @@
 import { formatTugrik } from '../../lib/saleFees';
+import InvoiceNumberLine from '../../components/InvoiceNumberLine';
 
 export interface PayoutHistoryRow {
   id: string;
@@ -11,6 +12,7 @@ export interface PayoutHistoryRow {
   accountHolder: string;
   adminNote: string;
   at: string;
+  invoiceNumber: string;
 }
 
 const STATUS: Record<string, { label: string; color: string }> = {
@@ -80,6 +82,7 @@ export default function AdminPayoutHistory({
                   {r.bankName || 'Банк'} · <span className="font-mono text-stone-200">{r.accountNumber || '—'}</span>
                 </p>
                 {r.accountHolder && <p className="text-stone-500 text-xs">Дансны эзэн: {r.accountHolder}</p>}
+                {r.invoiceNumber && <InvoiceNumberLine value={r.invoiceNumber} compact />}
                 <p className="text-stone-500 text-xs">{when(r.at)}</p>
                 {r.adminNote && (
                   <p className="text-stone-400 text-xs italic bg-stone-950/30 rounded-lg px-3 py-1.5">Тэмдэглэл: {r.adminNote}</p>

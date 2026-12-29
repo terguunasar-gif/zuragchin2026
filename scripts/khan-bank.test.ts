@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   KHAN_ANDROID_PACKAGE, KHAN_APP_STORE, KHAN_PLAY_STORE, KHAN_WEB,
   accountDigits, khanBankAndroidIntent, khanBankOpenPlan,
-  payoutAmountPlain, payoutTransferNote, watchKhanAppOpen,
+  invoiceNumberFromPayoutRpc, payoutAmountPlain, payoutIdFromRpc, payoutTransferNote, watchKhanAppOpen,
 } from '../src/lib/khanBank.ts';
 
 const intent = khanBankAndroidIntent();
@@ -53,6 +53,18 @@ assert.equal(
   'Zuragchin таталт #a1b2c3d4',
 );
 assert.equal(payoutTransferNote(''), 'Zuragchin таталт #payout');
+assert.equal(
+  payoutTransferNote('a1b2c3d4-e5f6-7890-abcd-ef1234567890', 'ZRG-20261229-0001'),
+  'Zuragchin ZRG-20261229-0001',
+);
+assert.equal(
+  payoutTransferNote('a1b2c3d4-e5f6-7890-abcd-ef1234567890', '  '),
+  'Zuragchin таталт #a1b2c3d4',
+);
+assert.equal(invoiceNumberFromPayoutRpc({ id: 'x', invoice_number: 'ZRG-20261229-0001' }), 'ZRG-20261229-0001');
+assert.equal(invoiceNumberFromPayoutRpc('a1b2c3d4-e5f6-7890-abcd-ef1234567890'), '');
+assert.equal(payoutIdFromRpc({ id: 'payout-1', invoice_number: 'ZRG-20261229-0001' }), 'payout-1');
+assert.equal(payoutIdFromRpc('payout-1'), 'payout-1');
 
 type Listener = () => void;
 function fakeDoc(initial: 'visible' | 'hidden') {
