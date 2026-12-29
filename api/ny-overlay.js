@@ -57,7 +57,7 @@ export default async function handler(req, res) {
     await writeFile(basePath, Buffer.from(await input.arrayBuffer()));
 
     // Preview hosts are SSO-protected, so the function must fetch the overlay from the public site.
-    const overlayUrl = 'https://www.zuragchin.mn/assets/ny2027_overlay.webm';
+    const overlayUrl = 'https://www.zuragchin.mn/assets/ny2027_overlay.webm?v=left';
     const overlayRes = await fetch(overlayUrl);
     if (!overlayRes.ok) throw new Error(`overlay download ${overlayRes.status}`);
     await writeFile(overlayPath, Buffer.from(await overlayRes.arrayBuffer()));
