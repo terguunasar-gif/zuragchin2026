@@ -56,9 +56,8 @@ export default async function handler(req, res) {
     const outPath = path.join(dir, 'out.mp4');
     await writeFile(basePath, Buffer.from(await input.arrayBuffer()));
 
-    const host = req.headers['x-forwarded-host'] || req.headers.host;
-    const proto = req.headers['x-forwarded-proto'] || 'https';
-    const overlayUrl = `${proto}://${host}/assets/ny2027_overlay.webm`;
+    // Preview hosts are SSO-protected, so the function must fetch the overlay from the public site.
+    const overlayUrl = 'https://www.zuragchin.mn/assets/ny2027_overlay.webm';
     const overlayRes = await fetch(overlayUrl);
     if (!overlayRes.ok) throw new Error(`overlay download ${overlayRes.status}`);
     await writeFile(overlayPath, Buffer.from(await overlayRes.arrayBuffer()));
