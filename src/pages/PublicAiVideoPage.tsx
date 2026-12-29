@@ -19,6 +19,8 @@ export default function PublicAiVideoPage() {
   const [error, setError] = useState('');
   const [order, setOrder] = useState<PublicVideoState | null>(null);
   const [saved, setSaved] = useState('');
+  const [toast, setToast] = useState('');
+  const [fileShare, setFileShare] = useState(false);
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -91,9 +93,52 @@ export default function PublicAiVideoPage() {
     }
   }
 
-  const shareUrl = order
-    ? `${window.location.origin}/ai-video/try?order=${encodeURIComponent(order.orderId)}&key=${encodeURIComponent(order.key)}`
-    : window.location.href;
+  useEffect(() => {
+    try {
+      const probe = new File([new Uint8Array([0, 0, 0, 0])], 'zuragchin-2027.mp4', { type: 'video/mp4' });
+      setFileShare(typeof navigator.canShare === 'function' && navigator.canShare({ files: [probe] }));
+    } catch {
+      setFileShare(false);
+    }
+  }, []);
+
+  const shareUrl = order?.shareUrl || '';
+  const shareCaption = shareUrl
+    ? `Шинэ жилийн мэнд хүргэе! Миний AI видеог үзээрэй: ${shareUrl}`
+    : 'Шинэ жилийн мэнд хүргэе!';
+
+  async function copyShareText() {
+    try {
+      await navigator.clipboard.writeText(shareCaption);
+      setToast('Холбоосыг хуулсан, тайлбарт буулгаарай');
+    } catch {
+      setToast('Холбоосыг хуулж чадсангүй');
+    }
+  }
+
+  async function shareVideo() {
+    if (!order?.videoUrl || !shareUrl) return;
+    setToast('');
+    if (fileShare) {
+      await copyShareText();
+      try {
+        const mediaUrl = order.shareId
+          ? `/api/video-share-media?id=${encodeURIComponent(order.shareId)}&kind=video`
+          : order.videoUrl;
+        const res = await fetch(mediaUrl);
+        if (!res.ok) throw new Error('video fetch failed');
+        const blob = await res.blob();
+        const file = new File([blob], 'zuragchin-2027.mp4', { type: 'video/mp4' });
+        if (navigator.canShare?.({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'Шинэ жилийн мэнд хүргэе!', text: shareCaption });
+          return;
+        }
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return;
+      }
+    }
+    window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, '_blank', 'noopener,noreferrer');
+  }
 
   return (
     <div className="min-h-screen bg-stone-950 text-white">
@@ -171,14 +216,29 @@ export default function PublicAiVideoPage() {
             }} className="w-full flex items-center justify-center gap-2 bg-amber-500 text-stone-950 font-bold rounded-2xl py-3">
               <Download className="w-5 h-5" /> Татаж авах
             </button>
-            <button type="button" onClick={async () => {
-              const data = { title: 'Шинэ он 2027', text: 'Миний шинэ жилийн видео', url: shareUrl };
-              try { if (navigator.share) { await navigator.share(data); return; } } catch { return; }
-              window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, '_blank', 'noopener,noreferrer');
-            }} className="w-full flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
-              <Share2 className="w-5 h-5" /> Хуваалцах
-            </button>
+            {fileShare ? (
+              <button type="button" onClick={shareVideo} className="w-full flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+                <Share2 className="w-5 h-5" /> Хуваалцах
+              </button>
+            ) : (
+              <div className="grid gap-2">
+                <button type="button" onClick={() => window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, '_blank', 'noopener,noreferrer')}
+                  className="w-full bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+                  Facebook-т хуваалцах
+                </button>
+                <button type="button" onClick={async () => {
+                  const r = await saveVideoToDevice(order.videoUrl, 'zuragchin-2027.mp4');
+                  setSaved(r === 'manual' ? 'Видеог шинэ цонхонд нээлээ. Удаа дарж хадгална уу.' : 'Татаж авлаа');
+                }} className="w-full bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+                  Татах
+                </button>
+                <button type="button" onClick={copyShareText} className="w-full bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+                  Холбоос хуулах
+                </button>
+              </div>
+            )}
             {saved && <p className="text-stone-400 text-xs text-center">{saved}</p>}
+            {toast && <p className="text-amber-200 text-xs text-center">{toast}</p>}
           </div>
         )}
 

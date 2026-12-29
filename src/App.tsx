@@ -48,6 +48,7 @@ const OfferPage = lazy(() => import('./pages/OfferPage'));
 const AiBoothGalleryPage = lazy(() => import('./pages/AiBoothGalleryPage'));
 const AiVideoTemplatesPage = lazy(() => import('./pages/AiVideoTemplatesPage'));
 const PublicAiVideoPage = lazy(() => import('./pages/PublicAiVideoPage'));
+const VideoSharePage = lazy(() => import('./pages/VideoSharePage'));
 const PriceOffersPage = lazy(() => import('./pages/photographer/PriceOffersPage'));
 const TermsPage = lazy(() => import('./pages/legal/TermsPage'));
 const PrivacyPage = lazy(() => import('./pages/legal/PrivacyPage'));
@@ -171,6 +172,7 @@ export default function App() {
           <Route path="/ai-booth" element={<AiBoothGalleryPage />} />
           <Route path="/ai-video" element={<AiVideoTemplatesPage />} />
           <Route path="/ai-video/try" element={<PublicAiVideoPage />} />
+          <Route path="/v/:shareId" element={<VideoSharePage />} />
           <Route path="/my-purchases" element={<MyPurchasesPage />} />
           <Route path="/booth/r/:resultToken" element={<BoothResultPage />} />
           <Route path="/booth/:token" element={<BoothPage />} />
