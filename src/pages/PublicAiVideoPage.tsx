@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Share2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Camera, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Share2 } from 'lucide-react';
 import BrandMark from '../components/BrandMark';
 import { saveVideoToDevice } from '../lib/browserEnv';
 import {
@@ -22,8 +22,10 @@ export default function PublicAiVideoPage() {
   const [toast, setToast] = useState('');
   const [fileShare, setFileShare] = useState(false);
   const [shareReady, setShareReady] = useState(false);
+  const [shareFailed, setShareFailed] = useState(false);
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const cameraRef = useRef<HTMLInputElement | null>(null);
   const shareFileRef = useRef<File | null>(null);
 
   const stopPoll = () => { if (poll.current) { clearInterval(poll.current); poll.current = null; } };
@@ -109,6 +111,7 @@ export default function PublicAiVideoPage() {
   useEffect(() => {
     shareFileRef.current = null;
     setShareReady(false);
+    setShareFailed(false);
     if (step !== 'ready' || !order?.shareId) return;
     let cancelled = false;
     fetch(`/api/video-share-media/${encodeURIComponent(order.shareId)}/video.mp4`)
@@ -122,12 +125,18 @@ export default function PublicAiVideoPage() {
         setShareReady(true);
       })
       .catch(() => {
-        if (!cancelled) setShareReady(false);
+        if (!cancelled) {
+          setShareReady(false);
+          setShareFailed(true);
+          setToast('Видеог шэйрлэхэд бэлдэж чадсангүй. Татаж аваад оруулна уу.');
+        }
       });
     return () => { cancelled = true; };
   }, [step, order?.shareId]);
 
-  const shareUrl = order?.shareUrl || '';
+  const shareUrl = order?.shareId
+    ? `https://www.zuragchin.mn/v2/${order.shareId}`
+    : (order?.shareUrl || '');
   const shareCaption = shareUrl
     ? `Шинэ жилийн мэнд хүргэе! Миний AI видеог үзээрэй: ${shareUrl}`
     : 'Шинэ жилийн мэнд хүргэе!';
@@ -143,21 +152,29 @@ export default function PublicAiVideoPage() {
 
   function shareVideoFile() {
     const file = shareFileRef.current;
-    if (!file || !shareUrl) {
+    if (!file || !shareReady) {
       setToast('Видео бэлдэж байна. Түр хүлээгээд дахин дарна уу.');
       return;
     }
     // Copy first, but do not await: Android Chrome drops the share gesture after a fetch or await.
     void navigator.clipboard?.writeText(shareCaption).catch(() => {});
     setToast('Холбоосыг хуулсан, тайлбарт буулгаарай');
-    if (typeof navigator.canShare === 'function' && !navigator.canShare({ files: [file] })) {
-      setToast('Энэ утас видео файлаар шэйрлэж чадахгүй байна.');
+    if (typeof navigator.canShare !== 'function' || !navigator.canShare({ files: [file] })) {
+      setToast('Энэ утас видео файлаар шэйрлэж чадахгүй. Татаж аваад оруулна уу.');
       return;
     }
-    void navigator.share({ files: [file], title: 'Шинэ жилийн мэнд хүргэе!', text: shareCaption }).catch(err => {
+    // Files only. Facebook drops the video when text or a link is sent with the file.
+    void navigator.share({ files: [file] }).catch(err => {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      setToast('Шэйрлэж чадсангүй. Дахин оролдоно уу.');
+      setToast('Шэйрлэж чадсангүй. Татаж аваад оруулна уу.');
     });
+  }
+
+  async function shareOnDesktop() {
+    await copyShareText();
+    if (!order?.videoUrl) return;
+    const r = await saveVideoToDevice(order.videoUrl, 'zuragchin-2027.mp4');
+    setSaved(r === 'manual' ? 'Видеог шинэ цонхонд нээлээ. Удаа дарж хадгална уу.' : 'Татаж авлаа');
   }
 
   return (
@@ -182,8 +199,20 @@ export default function PublicAiVideoPage() {
                 </>
               )}
             </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => fileRef.current?.click()}
+                className="flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+                <ImagePlus className="w-5 h-5" /> Зураг оруулах
+              </button>
+              <button type="button" onClick={() => cameraRef.current?.click()}
+                className="flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+                <Camera className="w-5 h-5" /> Камер нээх
+              </button>
+            </div>
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
-              onChange={e => onFile(e.target.files?.[0])} />
+              onChange={e => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
+            <input ref={cameraRef} type="file" accept="image/*" capture="user" className="hidden"
+              onChange={e => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
             <label className="flex items-start gap-2 text-sm text-stone-300">
               <input type="checkbox" checked={adult} onChange={e => setAdult(e.target.checked)} className="mt-1 accent-amber-500" />
               Зураг дээрх хүн насанд хүрсэн бөгөөд би өөрөө эсвэл зөвшөөрөлтэй хүн.
@@ -236,19 +265,16 @@ export default function PublicAiVideoPage() {
             }} className="w-full flex items-center justify-center gap-2 bg-amber-500 text-stone-950 font-bold rounded-2xl py-3">
               <Download className="w-5 h-5" /> Татаж авах
             </button>
-            {fileShare && (
+            {fileShare ? (
               <button type="button" onClick={shareVideoFile} disabled={!shareReady}
                 className="w-full flex items-center justify-center gap-2 bg-white text-stone-950 rounded-2xl py-3 font-bold disabled:opacity-60">
-                <Share2 className="w-5 h-5" /> {shareReady ? 'Видеог шэйрлэх' : 'Видео бэлдэж байна…'}
+                {shareReady || shareFailed ? <Share2 className="w-5 h-5" /> : <Loader2 className="w-5 h-5 animate-spin" />}
+                {shareReady ? 'Шэйрлэх' : shareFailed ? 'Шэйрлэж чадсангүй' : 'Видео бэлдэж байна…'}
               </button>
-            )}
-            <button type="button" onClick={() => window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, '_blank', 'noopener,noreferrer')}
-              className="w-full bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
-              Facebook-т хуваалцах
-            </button>
-            {!fileShare && (
-              <button type="button" onClick={copyShareText} className="w-full bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
-                Холбоос хуулах
+            ) : (
+              <button type="button" onClick={shareOnDesktop}
+                className="w-full flex items-center justify-center gap-2 bg-white text-stone-950 rounded-2xl py-3 font-bold">
+                <Share2 className="w-5 h-5" /> Шэйрлэх
               </button>
             )}
             {saved && <p className="text-stone-400 text-xs text-center">{saved}</p>}

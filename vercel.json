@@ -35,6 +35,7 @@
     { "src": "^/ai-video/?$", "dest": "/app.html" },
     { "src": "^/ai-video/try/?$", "dest": "/app.html" },
     { "src": "^/v/([A-Za-z0-9]{12,24})/?$", "dest": "/api/video-share?id=$1" },
+    { "src": "^/v2/([A-Za-z0-9]{12,24})/?$", "dest": "/api/video-share?id=$1&fresh=2" },
     { "src": "^/terms/?$", "dest": "/terms.html" },
     { "src": "^/privacy/?$", "dest": "/privacy.html" },
     { "src": "^/contact/?$", "dest": "/contact.html" },

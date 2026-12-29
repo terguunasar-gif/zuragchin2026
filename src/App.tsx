@@ -173,6 +173,7 @@ export default function App() {
           <Route path="/ai-video" element={<AiVideoTemplatesPage />} />
           <Route path="/ai-video/try" element={<PublicAiVideoPage />} />
           <Route path="/v/:shareId" element={<VideoSharePage />} />
+          <Route path="/v2/:shareId" element={<VideoSharePage />} />
           <Route path="/my-purchases" element={<MyPurchasesPage />} />
           <Route path="/booth/r/:resultToken" element={<BoothResultPage />} />
           <Route path="/booth/:token" element={<BoothPage />} />

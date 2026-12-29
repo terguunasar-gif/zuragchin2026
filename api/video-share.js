@@ -25,9 +25,9 @@ async function loadShare(id) {
   return data;
 }
 
-function pageHtml(id, share) {
-  const shareUrl = `${SITE}/v/${id}`;
-  const poster = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/poster.jpg`;
+function pageHtml(id, share, fresh) {
+  const shareUrl = fresh ? `${SITE}/v2/${id}` : `${SITE}/v/${id}`;
+  const poster = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/poster.jpg?v=2`;
   const video = `${SITE}/api/video-share-media/${encodeURIComponent(id)}/video.mp4`;
   const title = 'Шинэ жилийн мэнд хүргэе!';
   const description = 'Миний шинэ жилийн AI видео. Та ч өөрийн зургаасаа ийм видео бүтээгээрэй.';
@@ -119,7 +119,7 @@ export default async function handler(req, res) {
     }
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=300');
-    res.status(200).send(pageHtml(id, share));
+    res.status(200).send(pageHtml(id, share, req.query?.fresh === '2'));
   } catch (err) {
     res.status(500).send(err instanceof Error ? err.message : 'share failed');
   }
