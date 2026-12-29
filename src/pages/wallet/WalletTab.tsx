@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import {
   Wallet, ArrowUpCircle, Clock, CheckCircle2, AlertCircle,
   Loader2, Building2, CreditCard, User, Plus, TrendingUp,
-  Download, Printer, BarChart3, X, Image as ImageIcon,
+  Download, Printer, BarChart3, X,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
 import CreatorEarnings from '../../components/CreatorEarnings';
+import InvoiceNumberLine from '../../components/InvoiceNumberLine';
+import { invoiceNumberFromPayoutRpc, payoutIdFromRpc } from '../../lib/khanBank';
 
 interface WalletData {
   pending_balance: number;
@@ -32,6 +34,7 @@ interface PayoutRequest {
   requested_at: string;
   processed_at: string | null;
   admin_note: string;
+  invoice_number: string | null;
 }
 
 const DEFAULT_MIN_PAYOUT = 10000;
@@ -86,6 +89,7 @@ export default function WalletTab() {
   const [payoutError, setPayoutError] = useState('');
   const [payoutSubmitting, setPayoutSubmitting] = useState(false);
   const [payoutSuccess, setPayoutSuccess] = useState(false);
+  const [issuedInvoice, setIssuedInvoice] = useState('');
   const [earnTick, setEarnTick] = useState(0);
   const [MIN_PAYOUT, setMinPayout] = useState(DEFAULT_MIN_PAYOUT);
 
@@ -104,7 +108,7 @@ export default function WalletTab() {
         .order('created_at', { ascending: false })
         .limit(100),
       supabase.from('payout_requests')
-        .select('id,amount,status,bank_info,requested_at,processed_at,admin_note')
+        .select('id,amount,status,bank_info,requested_at,processed_at,admin_note,invoice_number')
         .eq('user_id', profile!.id)
         .order('requested_at', { ascending: false }),
     ]);
@@ -142,7 +146,7 @@ export default function WalletTab() {
     }
 
     setPayoutSubmitting(true);
-    const { error } = await supabase.rpc('request_payout', {
+    const { data, error } = await supabase.rpc('request_payout', {
       p_amount: amount,
       p_bank: { bank_name: bankName, account_number: accountNumber.trim(), account_holder: accountHolder.trim() },
     });
@@ -150,6 +154,17 @@ export default function WalletTab() {
     if (error) {
       setPayoutError(error.message);
     } else {
+      let invoice = invoiceNumberFromPayoutRpc(data);
+      const payoutId = payoutIdFromRpc(data);
+      if (!invoice && payoutId) {
+        const { data: row } = await supabase
+          .from('payout_requests')
+          .select('invoice_number')
+          .eq('id', payoutId)
+          .maybeSingle();
+        invoice = String((row as { invoice_number?: string } | null)?.invoice_number ?? '').trim();
+      }
+      setIssuedInvoice(invoice);
       setPayoutSuccess(true);
       setShowPayoutForm(false);
       setPayoutAmount('');
@@ -217,7 +232,7 @@ export default function WalletTab() {
           </div>
           {!showPayoutForm && (
             <button
-              onClick={() => { setShowPayoutForm(true); setPayoutSuccess(false); }}
+              onClick={() => { setShowPayoutForm(true); setPayoutSuccess(false); setIssuedInvoice(''); }}
               disabled={!canRequestPayout || hasPendingPayout}
               title={!canRequestPayout ? `₮${MIN_PAYOUT.toLocaleString()} хүрсний дараа боломжтой` : hasPendingPayout ? 'Хүлээгдэж буй хүсэлт байна' : ''}
               className="flex items-center gap-2 bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-stone-950 font-semibold px-4 py-2 rounded-xl transition-colors text-sm"
@@ -231,9 +246,12 @@ export default function WalletTab() {
         {/* Status messages */}
         <div className="px-6">
           {payoutSuccess && (
-            <div className="mt-4 flex items-center gap-2.5 bg-green-500/10 border border-green-500/20 rounded-xl px-4 py-3">
-              <CheckCircle2 className="w-4 h-4 text-green-400 flex-shrink-0" />
-              <p className="text-green-400 text-sm">Хүсэлт амжилттай илгээгдлээ.</p>
+            <div className="mt-4 space-y-2 bg-green-500/10 border border-green-500/20 rounded-xl px-4 py-3">
+              <div className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-green-400 flex-shrink-0" />
+                <p className="text-green-400 text-sm">Хүсэлт амжилттай илгээгдлээ.</p>
+              </div>
+              {issuedInvoice && <InvoiceNumberLine value={issuedInvoice} />}
             </div>
           )}
           {!canRequestPayout && !showPayoutForm && (
@@ -362,6 +380,11 @@ export default function WalletTab() {
                     <p className="text-stone-600 text-xs">
                       {new Date(req.requested_at).toLocaleDateString('mn-MN', { year: 'numeric', month: '2-digit', day: '2-digit' })}
                     </p>
+                    {req.invoice_number && (
+                      <div className="mt-1">
+                        <InvoiceNumberLine value={req.invoice_number} compact />
+                      </div>
+                    )}
                     {req.admin_note && <p className="text-stone-400 text-xs mt-1 italic">{req.admin_note}</p>}
                   </div>
                 </div>
