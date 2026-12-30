@@ -325,10 +325,15 @@ async function pollFal(responseUrl: string): Promise<VeoPoll> {
   if (status?.status !== "COMPLETED") return { done: false };
   if (status?.error) return { done: true, error: `fal: ${String(status.error).slice(0, 500)}` };
 
-  const res = await fetch(responseUrl, { headers: auth });
-  const text = await res.text();
+  let res = await fetch(responseUrl, { headers: auth });
+  let text = await res.text();
   // COMPLETED can still return 504 downstream_service_unavailable while the result is settling.
-  // 400/404 right after COMPLETED also means the result is not readable yet.
+  // Retry the result fetch a few times before leaving the job for the next poll.
+  for (let i = 0; i < 3 && !res.ok && (falTransient(res.status) || res.status === 400 || res.status === 404); i++) {
+    await new Promise((r) => setTimeout(r, 700));
+    res = await fetch(responseUrl, { headers: auth });
+    text = await res.text();
+  }
   if (!res.ok) {
     if (falTransient(res.status) || res.status === 400 || res.status === 404) return { done: false };
     return { done: true, error: `fal result ${res.status}: ${text.slice(0, 500)}` };

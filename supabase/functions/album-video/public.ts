@@ -114,8 +114,8 @@ export async function routePublic(req: Request, path: string): Promise<Response>
     }
     if (req.method === "POST" && path === "/public/fal-webhook") {
       const url = new URL(req.url);
-      await req.text().catch(() => "");
-      const job = webhookAdvance(url.searchParams.get("job") ?? "");
+      const payload = await req.json().catch(() => ({}));
+      const job = webhookAdvance(url.searchParams.get("job") ?? "", payload);
       // deno-lint-ignore no-explicit-any
       const rt = (globalThis as any).EdgeRuntime;
       if (rt?.waitUntil) rt.waitUntil(job); else await job;
@@ -535,19 +535,24 @@ async function advance(order: Order): Promise<Order> {
     console.error("public video poll failed:", e instanceof Error ? e.message : e);
     return order;
   }
-  if (!poll.done && Date.now() - new Date(order.updated_at).getTime() > 12 * 60 * 1000) {
+  // fal keeps a large video result for about 6 minutes. Retry generation before that window closes.
+  if (!poll.done && Date.now() - new Date(order.updated_at).getTime() > 4 * 60 * 1000) {
     return await failOrRetry(order, "fal generation timed out");
   }
   if (!poll.done) return order;
   if ("error" in poll) return await failOrRetry(order, poll.error);
+  return await finishVideo(order, poll.videoUri);
+}
+
+async function finishVideo(order: Order, videoUri: string): Promise<Order> {
   const videoPath = `${order.id}/video.mp4`;
   try {
-    const raw = await downloadVeo(GEMINI_API_KEY, poll.videoUri);
+    const raw = await downloadVeo(GEMINI_API_KEY, videoUri);
     const rawPath = `${order.id}/raw.mp4`;
     const { error: rawErr } = await db.storage.from(BUCKET).upload(rawPath, raw, { contentType: "video/mp4", upsert: true });
     if (rawErr) throw new Error(`raw upload: ${rawErr.message}`);
     // New Year videos get the logo and greeting overlay. Other templates keep the generated video.
-    const bytes = order.template_slug === "ny-2027" ? await overlayVideo(poll.videoUri) : raw;
+    const bytes = order.template_slug === "ny-2027" ? await overlayVideo(videoUri) : raw;
     const { error } = await db.storage.from(BUCKET).upload(videoPath, bytes, { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`upload: ${error.message}`);
     try {
@@ -569,11 +574,36 @@ async function advance(order: Order): Promise<Order> {
   return { ...order, ...patch, share_id: shareId };
 }
 
-async function webhookAdvance(id: string) {
+function falVideoUrl(payload: unknown): string {
+  if (!payload || typeof payload !== "object") return "";
+  const body = payload as { video?: { url?: string }; videos?: { url?: string }[] };
+  return String(body.video?.url || body.videos?.[0]?.url || "");
+}
+
+async function webhookAdvance(id: string, body: Record<string, unknown>) {
   try {
     if (!isUuid(id)) return;
-    const order = await loadOrder(id);
-    if (order && order.status === "processing" && order.video_op) await advance(order);
+    let order = await loadOrder(id);
+    if (!order || order.status !== "processing") return;
+    if (!order.video_op) {
+      await new Promise((r) => setTimeout(r, 1500));
+      order = await loadOrder(id);
+      if (!order || order.status !== "processing" || !order.video_op) return;
+    }
+    const status = String(body.status ?? "");
+    const videoUrl = falVideoUrl(body.payload);
+    // The webhook already carries the video URL. Using it avoids a second fal result fetch,
+    // which is what returned 504 and left paid orders stuck.
+    if (status === "OK" && videoUrl) {
+      await finishVideo(order, videoUrl);
+      return;
+    }
+    if (status === "ERROR") {
+      const detail = `${body.error ?? ""} ${JSON.stringify(body.payload ?? {})}`;
+      await failOrRetry(order, detail.slice(0, 1000) || "fal webhook error");
+      return;
+    }
+    await advance(order);
   } catch (e) {
     console.error("public fal webhook failed:", e instanceof Error ? e.message : e);
   }
@@ -618,7 +648,7 @@ async function advanceJobs() {
       schedule(beginVideo(order));
     } else if (order.status === "processing") {
       advanced++;
-      schedule(advance(order));
+      await advance(order);
     }
   }
   return { checked: rows.length, started, advanced };
