@@ -102,6 +102,7 @@ export async function routePublic(req: Request, path: string): Promise<Response>
     if (req.method === "POST" && path === "/public/admin-regen") return json(await adminRegen(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-coupons/create") return json(await adminCreateCoupons(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-coupons/list") return json(await adminListCoupons(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/admin-coupons/themes") return json(await adminListThemes(req));
     if (req.method === "POST" && path === "/public/qpay-callback") {
       const url = new URL(req.url);
       await qpayCallback(url.searchParams.get("order") ?? "", await req.json().catch(() => ({})));
@@ -349,7 +350,11 @@ async function adminCreateCoupons(req: Request, body: Record<string, unknown>) {
   const label = str(body.label).slice(0, 80) || "Бэлэг";
   const templateId = str(body.templateId);
   const expiresAt = str(body.expiresAt);
+  const themeId = str(body.themeId) || "ny-2027";
   if (templateId && !isUuid(templateId)) throw new HttpError(400, "Загвар буруу");
+  const { data: theme } = await db.from("coupon_themes").select("id").eq("id", themeId).maybeSingle();
+  if (!theme) throw new HttpError(400, "Загвар дизайн олдсонгүй");
+  const batchId = crypto.randomUUID();
   const rows = [];
   for (let i = 0; i < count; i++) {
     rows.push({
@@ -357,21 +362,33 @@ async function adminCreateCoupons(req: Request, body: Record<string, unknown>) {
       label,
       template_id: templateId || null,
       expires_at: expiresAt || null,
+      theme_id: themeId,
+      batch_id: batchId,
     });
   }
-  const { data, error } = await db.from("ai_video_coupons").insert(rows).select("code, label, status, expires_at, template_id");
+  const { data, error } = await db.from("ai_video_coupons").insert(rows).select("code, label, status, expires_at, template_id, theme_id, batch_id");
   if (error) throw new HttpError(500, error.message);
-  return { coupons: data ?? [] };
+  return { batchId, coupons: data ?? [] };
 }
 
 async function adminListCoupons(req: Request, body: Record<string, unknown>) {
   await requireSuperAdmin(req);
-  let q = db.from("ai_video_coupons").select("code, label, status, created_at, expires_at, redeemed_at, template_id").order("created_at", { ascending: false }).limit(500);
+  let q = db.from("ai_video_coupons").select("code, label, status, created_at, expires_at, redeemed_at, template_id, theme_id, batch_id").order("created_at", { ascending: false }).limit(500);
   const label = str(body.label);
+  const batchId = str(body.batchId);
   if (label) q = q.eq("label", label);
+  if (batchId) q = q.eq("batch_id", batchId);
   const { data, error } = await q;
   if (error) throw new HttpError(500, error.message);
-  return { coupons: data ?? [] };
+  const { data: themes } = await db.from("coupon_themes").select("id, name, colors, background_art, headline, subtext, icon").order("name");
+  return { coupons: data ?? [], themes: themes ?? [] };
+}
+
+async function adminListThemes(req: Request) {
+  await requireSuperAdmin(req);
+  const { data, error } = await db.from("coupon_themes").select("id, name, colors, background_art, headline, subtext, icon").order("name");
+  if (error) throw new HttpError(500, error.message);
+  return { themes: data ?? [] };
 }
 
 async function adminRegen(req: Request, body: Record<string, unknown>) {
