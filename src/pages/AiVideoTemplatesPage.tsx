@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { rememberCoupon, recallCoupon } from '../lib/videoCoupon';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Clapperboard, Play, Sparkles, X } from 'lucide-react';
 import BrandMark from '../components/BrandMark';
 import { publicDb } from '../lib/supabase';
@@ -8,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 interface Tpl {
   id: string; slug: string; name: string; description: string; emoji: string;
   sample_video_url: string; preview_url: string; tags: string; style?: 'action' | 'glam';
+  coupon_enabled?: boolean;
 }
 
 type Filter = 'all' | 'glam' | 'action';
@@ -21,11 +23,15 @@ export default function AiVideoTemplatesPage() {
   const [price, setPrice] = useState(10000);
   const [filter, setFilter] = useState<Filter>('all');
   const [viewId, setViewId] = useState<string | null>(null);
+  const [couponBanner, setCouponBanner] = useState(false);
 
   useEffect(() => {
     // style багана (update-84) байхгүй хуучин DB-д ч ажиллана
+    const coupon = new URLSearchParams(window.location.search).get('coupon') || '';
+    if (coupon) rememberCoupon(coupon);
+    if (recallCoupon()) setCouponBanner(true);
     publicDb.from('ai_video_templates')
-      .select('id, slug, name, description, emoji, sample_video_url, preview_url, tags, style')
+      .select('id, slug, name, description, emoji, sample_video_url, preview_url, tags, style, coupon_enabled')
       .eq('is_active', true).order('sort_order', { ascending: true })
       .then(async ({ data, error }) => {
         let rows = (data ?? []) as Tpl[];
@@ -118,6 +124,11 @@ export default function AiVideoTemplatesPage() {
       </section>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pb-16">
+        {couponBanner && (
+          <p className="mb-4 rounded-2xl border border-amber-400/40 bg-amber-400/10 text-amber-100 px-4 py-3 text-sm font-semibold">
+            Танд 1 үнэгүй видео бэлгийн купон байна
+          </p>
+        )}
         {filters.length > 1 && (
           <div className="flex gap-2 overflow-x-auto pb-1 mb-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {filters.map(f => (
@@ -137,7 +148,7 @@ export default function AiVideoTemplatesPage() {
           <p className="text-stone-500 text-center py-20">Одоогоор загвар алга.</p>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-            {shown.map(t => <Card key={t.id} t={t} onOpen={() => setViewId(t.id)} />)}
+            {shown.map(t => <Card key={t.id} t={t} onOpen={() => navigate(`/ai-video/try?template=${encodeURIComponent(t.slug || t.id)}`)} />)}
           </div>
         )}
       </main>
@@ -230,6 +241,12 @@ function Card({ t, onOpen }: { t: Tpl; onOpen: () => void }) {
       <span className={`absolute top-2 left-2 text-[10px] font-bold px-2 py-0.5 rounded-full ${t.style === 'glam' ? 'bg-amber-400 text-stone-950' : 'bg-fuchsia-500 text-white'}`}>
         {t.style === 'glam' ? 'GLAM' : 'ХӨГЖИЛТЭЙ'}
       </span>
+      {t.slug === 'ny-2027' && (
+        <span className="absolute top-4 -right-8 rotate-45 bg-amber-400 text-stone-950 text-[10px] font-extrabold px-8 py-0.5">ХЯМДРАЛ</span>
+      )}
+      {t.slug === 'ny-2027' && (
+        <span className="absolute top-10 left-2 text-[11px] font-bold bg-stone-950/80 text-amber-300 px-2 py-0.5 rounded-full">3,000₮</span>
+      )}
       {t.sample_video_url && <Play className="absolute top-2 right-2 w-4 h-4 text-white/90 drop-shadow" />}
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-stone-950 via-stone-950/80 to-transparent p-3 pt-10">
         <p className="text-white font-bold text-sm leading-tight">{t.emoji} {t.name}</p>

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Camera, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Share2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Camera, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Share2, Ticket, Images } from 'lucide-react';
 import BrandMark from '../components/BrandMark';
+import CouponScanner from '../components/CouponScanner';
+import VideoAlbumPick from '../components/VideoAlbumPick';
 import { saveVideoToDevice } from '../lib/browserEnv';
+import { forgetCoupon, recallCoupon, rememberCoupon, takeAlbumPhoto } from '../lib/videoCoupon';
 import {
   forgetPublicVideo, publicAiVideoApi, PublicVideoState, recallPublicVideo, rememberPublicVideo, shrinkPhoto,
 } from '../lib/publicAiVideo';
@@ -27,12 +30,27 @@ export default function PublicAiVideoPage() {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const shareFileRef = useRef<File | null>(null);
+  const templateSlug = params.get('template') || 'ny-2027';
+  const [title, setTitle] = useState('Шинэ он 2027');
+  const [couponEnabled, setCouponEnabled] = useState(templateSlug === 'ny-2027');
+  const [couponCode, setCouponCode] = useState('');
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [albumOpen, setAlbumOpen] = useState(false);
 
   const stopPoll = () => { if (poll.current) { clearInterval(poll.current); poll.current = null; } };
   useEffect(() => () => stopPoll(), []);
 
   useEffect(() => {
-    publicAiVideoApi.offer().then(o => setPrice(o.price)).catch(() => {});
+    publicAiVideoApi.offer(templateSlug).then(o => {
+      setPrice(o.price);
+      setTitle(o.title);
+      setCouponEnabled(o.couponEnabled !== false);
+    }).catch(() => {});
+    const savedCoupon = recallCoupon();
+    if (savedCoupon) { setCouponCode(savedCoupon); setCouponOpen(true); }
+    const albumPhoto = takeAlbumPhoto();
+    if (albumPhoto) setPreview(albumPhoto);
     const orderId = params.get('order') || '';
     const key = params.get('key') || '';
     const savedJob = orderId && key ? { orderId, key } : recallPublicVideo();
@@ -75,7 +93,8 @@ export default function PublicAiVideoPage() {
     if (!adult) { setError('Зураг насанд хүрсэн хүнийх болохыг батална уу'); return; }
     setBusy(true); setError('');
     try {
-      const s = await publicAiVideoApi.invoice(preview);
+      const s = await publicAiVideoApi.invoice(preview, templateSlug, couponEnabled ? couponCode : '');
+      if (couponCode) forgetCoupon();
       rememberPublicVideo(s.orderId, s.key);
       applyState(s);
     } catch (e) {
@@ -184,9 +203,9 @@ export default function PublicAiVideoPage() {
         <BrandMark />
       </header>
       <main className="max-w-md mx-auto px-4 py-6 pb-24">
-        <p className="text-fuchsia-300 text-xs font-semibold mb-2">Шинэ он 2027</p>
+        <p className="text-fuchsia-300 text-xs font-semibold mb-2">{title}</p>
         <h1 className="text-2xl font-extrabold">Зургаа оруулаад видео бүтээнэ</h1>
-        <p className="text-stone-400 text-sm mt-2">Цомог хэрэггүй. Нэг зураг оруулаад {price.toLocaleString()}₮ төлнө. Төлбөрийн дараа 8 секундын босоо видео гарна.</p>
+        <p className="text-stone-400 text-sm mt-2">Нэг зураг оруулаад {couponCode && couponEnabled ? 'купоноор үнэгүй' : `${price.toLocaleString()}₮ төлнө`}. Дараа нь босоо видео гарна.</p>
 
         {step === 'upload' && (
           <div className="mt-6 space-y-4">
@@ -201,14 +220,31 @@ export default function PublicAiVideoPage() {
             </button>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => fileRef.current?.click()}
-                className="flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+                className="flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold text-sm">
                 <ImagePlus className="w-5 h-5" /> Зураг оруулах
               </button>
               <button type="button" onClick={() => cameraRef.current?.click()}
-                className="flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold">
+                className="flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold text-sm">
                 <Camera className="w-5 h-5" /> Камер нээх
               </button>
+              <button type="button" disabled={!couponEnabled} onClick={() => setCouponOpen(v => !v)}
+                className="flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold text-sm disabled:opacity-40">
+                <Ticket className="w-5 h-5" /> Купон ашиглах
+              </button>
+              <button type="button" onClick={() => setAlbumOpen(true)}
+                className="flex items-center justify-center gap-2 bg-white/10 border border-white/10 rounded-2xl py-3 font-semibold text-sm">
+                <Images className="w-5 h-5" /> Цомгоос зураг
+              </button>
             </div>
+            {couponOpen && couponEnabled && (
+              <div className="space-y-2">
+                <input value={couponCode} onChange={e => setCouponCode(rememberCoupon(e.target.value))}
+                  placeholder="Купоны код" className="w-full bg-stone-900 border border-white/10 rounded-xl px-3 py-2 uppercase" />
+                <button type="button" onClick={() => setScanOpen(true)} className="w-full bg-white/10 rounded-xl py-2 text-sm">QR уншуулах</button>
+              </div>
+            )}
+            {scanOpen && <CouponScanner onClose={() => setScanOpen(false)} onCode={code => { setCouponCode(rememberCoupon(code)); setScanOpen(false); setCouponOpen(true); }} />}
+            {albumOpen && <VideoAlbumPick template={templateSlug} onClose={() => setAlbumOpen(false)} onPicked={url => { setPreview(url); setAlbumOpen(false); }} />}
             <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden"
               onChange={e => { onFile(e.target.files?.[0]); e.target.value = ''; }} />
             <input ref={cameraRef} type="file" accept="image/*" capture="user" className="hidden"
@@ -219,7 +255,7 @@ export default function PublicAiVideoPage() {
             </label>
             <button type="button" onClick={pay} disabled={busy}
               className="w-full bg-gradient-to-r from-fuchsia-500 to-amber-500 text-stone-950 font-bold rounded-2xl py-3 disabled:opacity-60">
-              {busy ? 'Нэхэмжлэх үүсгэж байна…' : `Төлөөд үүсгэх · ${price.toLocaleString()}₮`}
+              {busy ? 'Үүсгэж байна…' : couponCode && couponEnabled ? 'Купоноор үүсгэх' : `Төлөөд үүсгэх · ${price.toLocaleString()}₮`}
             </button>
           </div>
         )}

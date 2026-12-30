@@ -1,0 +1,123 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '../../lib/supabase';
+
+interface CouponRow {
+  code: string;
+  label: string;
+  status: string;
+  expires_at: string | null;
+  redeemed_at: string | null;
+  template_id: string | null;
+}
+
+const FN = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/album-video`;
+
+async function adminCall<T>(path: string, body: unknown): Promise<T> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Нэвтэрнэ үү');
+  const res = await fetch(`${FN}${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      apikey: import.meta.env.VITE_SUPABASE_ANON_KEY,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.error) throw new Error(data?.error || 'Алдаа');
+  return data as T;
+}
+
+export default function AdminCouponsTab() {
+  const [templates, setTemplates] = useState<{ id: string; name: string }[]>([]);
+  const [count, setCount] = useState('20');
+  const [label, setLabel] = useState('Шинэ жилийн бэлэг');
+  const [expires, setExpires] = useState('');
+  const [templateId, setTemplateId] = useState('');
+  const [rows, setRows] = useState<CouponRow[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    const data = await adminCall<{ coupons: CouponRow[] }>('/public/admin-coupons/list', {});
+    setRows(data.coupons);
+  }
+
+  useEffect(() => {
+    supabase.from('ai_video_templates').select('id, name').eq('is_active', true).order('sort_order')
+      .then(({ data }) => {
+        const list = (data ?? []) as { id: string; name: string }[];
+        setTemplates(list);
+        const ny = list.find(t => t.name.includes('2027'));
+        if (ny) setTemplateId(ny.id);
+      });
+    load().catch(e => setError(e instanceof Error ? e.message : 'Уншиж чадсангүй'));
+  }, []);
+
+  async function create() {
+    setBusy(true); setError('');
+    try {
+      await adminCall('/public/admin-coupons/create', {
+        count: Number(count),
+        label,
+        templateId: templateId || null,
+        expiresAt: expires ? new Date(expires).toISOString() : null,
+      });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Үүсгэж чадсангүй');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function exportCsv() {
+    const lines = ['code,label,status,expires_at,redeemed_at', ...rows.map(r => [r.code, JSON.stringify(r.label), r.status, r.expires_at || '', r.redeemed_at || ''].join(','))];
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ai-video-coupons.csv';
+    a.click();
+  }
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-white font-semibold text-lg">Бэлгийн купон</h2>
+        <p className="text-stone-500 text-xs mt-1">Зөвхөн супер админ купон үүсгэж, жагсааж, хэвлэнэ.</p>
+      </div>
+      <div className="grid sm:grid-cols-2 gap-2">
+        <input className="bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm text-white" value={count} onChange={e => setCount(e.target.value)} placeholder="Тоо" />
+        <input className="bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm text-white" value={label} onChange={e => setLabel(e.target.value)} placeholder="Нэр" />
+        <input className="bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm text-white" type="date" value={expires} onChange={e => setExpires(e.target.value)} />
+        <select className="bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm text-white" value={templateId} onChange={e => setTemplateId(e.target.value)}>
+          <option value="">Бүх загвар</option>
+          {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={create} disabled={busy} className="bg-amber-500 text-stone-950 font-semibold rounded-xl px-4 py-2 text-sm disabled:opacity-50">Багц үүсгэх</button>
+        <button type="button" onClick={exportCsv} className="bg-white/10 text-white rounded-xl px-4 py-2 text-sm">CSV</button>
+        <a href="/admin/coupons/print" className="bg-white/10 text-white rounded-xl px-4 py-2 text-sm">Хэвлэх</a>
+      </div>
+      {error && <p className="text-red-400 text-sm">{error}</p>}
+      <div className="overflow-x-auto border border-white/10 rounded-2xl">
+        <table className="w-full text-sm">
+          <thead className="text-stone-400 text-left">
+            <tr><th className="p-2">Код</th><th className="p-2">Нэр</th><th className="p-2">Төлөв</th></tr>
+          </thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.code} className="border-t border-white/10 text-stone-200">
+                <td className="p-2 font-mono">{r.code}</td>
+                <td className="p-2">{r.label}</td>
+                <td className="p-2">{r.status === 'redeemed' ? 'Ашигласан' : 'Идэвхтэй'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

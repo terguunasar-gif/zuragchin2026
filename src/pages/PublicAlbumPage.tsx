@@ -22,6 +22,7 @@ import { useAuth } from '../contexts/AuthContext';
 import AlbumExpiredView from '../components/AlbumExpiredView';
 import AlbumPinGate from '../components/AlbumPinGate';
 import AiTemplateStrip from '../components/AiTemplateStrip';
+import VideoReturnBar from '../components/VideoReturnBar';
 import { albumLockState, savedAlbumKey } from '../lib/albumLock';
 import { rememberAlbum } from '../lib/visitedAlbums';
 import BrandMark from '../components/BrandMark';
@@ -1268,6 +1269,12 @@ export default function PublicAlbumPage() {
         {/* AI бүүтийн загварууд — доод хэсэгт урсаж харагдана */}
         {album && photos.length > 0 && !delMode && !(freeActive && printPicks.length > 0) && <AiTemplateStrip albumId={album.id} />}
       </main>
+
+      {album && searchParams.get('video') === '1' && (
+        <div className="max-w-7xl mx-auto px-4">
+          <VideoReturnBar albumId={album.id} albumName={album.name} isFree={!!album.is_free} photos={photos} template={searchParams.get('template') || 'ny-2027'} />
+        </div>
+      )}
 
       {delMode && (
         <div className="fixed bottom-0 inset-x-0 z-40 bg-stone-950/95 backdrop-blur border-t border-red-500/30 p-3">

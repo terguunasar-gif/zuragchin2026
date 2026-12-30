@@ -52,7 +52,7 @@
     { "src": "^/booth/r/[^/]+/?$", "dest": "/app.html" },
     { "src": "^/booth/[^/]+/?$", "dest": "/app.html" },
     { "src": "^/dashboard(?:/.*)?$", "dest": "/app.html" },
-    { "src": "^/admin/?$", "dest": "/app.html" },
+    { "src": "^/admin(?:/.*)?$", "dest": "/app.html" },
     { "src": "^/albums/?$", "dest": "/app.html" },
     { "src": "^/my-purchases/?$", "dest": "/app.html" },
     { "src": "/.*", "status": 404, "dest": "/404.html" }

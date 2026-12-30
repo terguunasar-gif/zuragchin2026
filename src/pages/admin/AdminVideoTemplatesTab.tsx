@@ -7,6 +7,7 @@ interface Tpl {
   id: string; slug: string; name: string; description: string; emoji: string; prompt: string;
   sample_video_url: string; preview_url: string; tags: string; sort_order: number; is_active: boolean;
   style: 'action' | 'glam';
+  coupon_enabled?: boolean;
 }
 
 /** Сайтын админ: цомгийн AI видео загварууд + үнэ, орлогын хуваарь */
@@ -132,7 +133,7 @@ function TemplateRow({ tpl, open, onToggle, onSaved, onDeleted }: {
     const { error } = await supabase.from('ai_video_templates').update({
       name: next.name, emoji: next.emoji, description: next.description, tags: next.tags, prompt: next.prompt,
       style: next.style === 'glam' ? 'glam' : 'action',
-      sort_order: Number(next.sort_order) || 0, is_active: next.is_active,
+      sort_order: Number(next.sort_order) || 0, is_active: next.is_active, coupon_enabled: !!next.coupon_enabled,
       sample_video_url: next.sample_video_url, preview_url: next.preview_url, updated_at: new Date().toISOString(),
     }).eq('id', tpl.id);
     setSaving(false);
@@ -241,6 +242,9 @@ function TemplateRow({ tpl, open, onToggle, onSaved, onDeleted }: {
           <div className="flex items-center gap-3 pt-1">
             <label className="flex items-center gap-2 text-sm text-stone-300">
               <input type="checkbox" checked={f.is_active} onChange={e => set('is_active', e.target.checked)} className="w-4 h-4 accent-amber-500" /> Идэвхтэй
+            </label>
+            <label className="flex items-center gap-2 text-sm text-stone-300">
+              <input type="checkbox" checked={!!f.coupon_enabled} onChange={e => set('coupon_enabled', e.target.checked)} className="w-4 h-4 accent-amber-500" /> Купон идэвхтэй
             </label>
             <button onClick={() => save()} disabled={saving}
               className="ml-auto flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-stone-950 font-semibold px-4 py-2 rounded-xl text-sm">
