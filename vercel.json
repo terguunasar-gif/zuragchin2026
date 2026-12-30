@@ -72,7 +72,7 @@
   },
   "crons": [
     { "path": "/api/cleanup-ai-videos", "schedule": "0 18 * * *" },
-    { "path": "/api/advance-ai-videos", "schedule": "* * * * *" }
+    { "path": "/api/advance-ai-videos", "schedule": "15 18 * * *" }
   ],
   "headers": [
     {
