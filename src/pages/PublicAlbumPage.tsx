@@ -950,6 +950,9 @@ export default function PublicAlbumPage() {
       <div className="max-w-7xl mx-auto px-6 py-8 border-b border-white/5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
           <h1 className="text-white text-3xl font-bold">{album.name}</h1>
+        {searchParams.get('video') === '1' && photos.length > 0 && (
+          <VideoReturnBar albumId={album.id} albumName={album.name} isFree={!!album.is_free} photos={photos} template={searchParams.get('template') || 'ny-2027'} />
+        )}
           {canManage && (
             <button type="button" onClick={() => navigate(`/dashboard/albums/${album.id}/upload`)}
               className="inline-flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold px-4 py-2.5 rounded-xl text-sm w-full sm:w-auto shrink-0">
@@ -1269,12 +1272,6 @@ export default function PublicAlbumPage() {
         {/* AI бүүтийн загварууд — доод хэсэгт урсаж харагдана */}
         {album && photos.length > 0 && !delMode && !(freeActive && printPicks.length > 0) && <AiTemplateStrip albumId={album.id} />}
       </main>
-
-      {album && searchParams.get('video') === '1' && (
-        <div className="max-w-7xl mx-auto px-4">
-          <VideoReturnBar albumId={album.id} albumName={album.name} isFree={!!album.is_free} photos={photos} template={searchParams.get('template') || 'ny-2027'} />
-        </div>
-      )}
 
       {delMode && (
         <div className="fixed bottom-0 inset-x-0 z-40 bg-stone-950/95 backdrop-blur border-t border-red-500/30 p-3">
