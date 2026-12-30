@@ -59,11 +59,15 @@ export default function MyAiVideos() {
     void fileFor(video).then(send).catch(() => {});
   }
 
-  if (!videos.length) return null;
+  useEffect(() => {
+    if (window.location.hash !== '#my-ai-videos') return;
+    document.getElementById('my-ai-videos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [videos.length]);
 
   return (
-    <section className="space-y-3">
+    <section id="my-ai-videos" className="space-y-3 scroll-mt-20">
       <h2 className="text-white font-semibold">Миний AI видеонууд</h2>
+      {!videos.length && <p className="text-stone-500 text-sm">Одоогоор AI видео алга.</p>}
       {videos.map(video => (
         <article key={video.orderId} className="bg-stone-900 border border-white/10 rounded-2xl p-4 space-y-3">
           <p className="text-white font-medium">{video.title || 'AI видео'}</p>

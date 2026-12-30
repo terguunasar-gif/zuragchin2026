@@ -101,6 +101,7 @@ export async function routePublic(req: Request, path: string): Promise<Response>
     if (req.method === "POST" && path === "/public/status") return json(await status(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/my-videos") return json(await myVideos(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/cleanup-videos") return json(await cleanupVideos());
+    if (req.method === "POST" && path === "/public/advance-jobs") return json(await advanceJobs());
     if (req.method === "POST" && path === "/public/retry") return json(await retry(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-regen") return json(await adminRegen(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-coupons/create") return json(await adminCreateCoupons(req, await readJson(req)));
@@ -218,14 +219,14 @@ async function createInvoice(req: Request, body: Record<string, unknown>) {
     await redeemCoupon(couponCode, tpl, id, ip);
     await markPaid(id, "coupon");
     const paid = await loadOrder(id);
-    if (paid && (await claimStart(paid))) await beginVideo(paid);
+    if (paid && (await claimStart(paid))) schedule(beginVideo(paid));
     return view(await loadOrder(id) ?? paid!);
   }
 
   if (price === 0) {
     await markPaid(id, "free");
     const paid = await loadOrder(id);
-    if (paid && (await claimStart(paid))) await beginVideo(paid);
+    if (paid && (await claimStart(paid))) schedule(beginVideo(paid));
     return view(await loadOrder(id) ?? paid!);
   }
 
@@ -265,11 +266,11 @@ async function status(req: Request, body: Record<string, unknown>) {
       order = (await loadOrder(order.id)) ?? order;
     }
   }
-  if (order.status === "paid") {
-    if (await claimStart(order)) order = await beginVideo(order);
-    else order = (await loadOrder(order.id)) ?? order;
+  if (order.status === "paid" && (await claimStart(order))) {
+    schedule(beginVideo(order));
+    order = (await loadOrder(order.id)) ?? order;
   }
-  if (order.status === "processing") order = await advance(order);
+  if (order.status === "processing") schedule(advance(order));
   return view(order);
 }
 
@@ -417,11 +418,11 @@ async function adminRegen(req: Request, body: Record<string, unknown>) {
   const order = await loadOrder(orderId);
   if (!order?.paid_at) throw new HttpError(402, "Төлөгдөөгүй захиалга");
   const { data } = await db.from("public_ai_video_orders")
-    .update({ status: "paid", video_op: "", video_path: "", error: "", updated_at: new Date(Date.now() - 60000).toISOString() })
+    .update({ status: "paid", video_op: "", video_path: "", attempts: 0, error: "", updated_at: new Date(Date.now() - 60000).toISOString() })
     .eq("id", order.id).select("*");
   const row = (data?.[0] as Order | undefined) ?? order;
-  if (await claimStart(row)) return view(await beginVideo(row));
-  return view(row);
+  if (await claimStart(row)) schedule(beginVideo(row));
+  return view((await loadOrder(row.id)) ?? row);
 }
 
 async function retry(req: Request, body: Record<string, unknown>) {
@@ -436,7 +437,8 @@ async function retry(req: Request, body: Record<string, unknown>) {
     .eq("id", order.id).eq("status", "failed").select("*");
   const row = data?.[0] as Order | undefined;
   if (!row) return view((await loadOrder(order.id)) ?? order);
-  return view(await beginVideo(row));
+  schedule(beginVideo(row));
+  return view(row);
 }
 
 async function qpayCallback(orderId: string, body: Record<string, unknown>) {
@@ -452,7 +454,7 @@ async function qpayCallback(orderId: string, body: Record<string, unknown>) {
   if (!paid.isPaid) return;
   await markPaid(row.id, paid.paymentId);
   const order = await loadOrder(row.id);
-  if (order && order.status === "paid" && (await claimStart(order))) await beginVideo(order);
+  if (order && order.status === "paid" && (await claimStart(order))) schedule(beginVideo(order));
 }
 
 async function markPaid(id: string, paymentId: string) {
@@ -523,7 +525,8 @@ async function advance(order: Order): Promise<Order> {
   if (!order.video_op) {
     if (Date.now() - new Date(order.updated_at).getTime() < 15000) return order;
     if (!(await claimStart(order))) return order;
-    return await beginVideo(order);
+    schedule(beginVideo(order));
+    return order;
   }
   let poll;
   try {
@@ -532,14 +535,11 @@ async function advance(order: Order): Promise<Order> {
     console.error("public video poll failed:", e instanceof Error ? e.message : e);
     return order;
   }
-  if (!poll.done) return order;
-  if ("error" in poll) {
-    const attempts = order.attempts ?? 0;
-    const failed = attempts % AUTO_ATTEMPTS === 0 || attempts >= MAX_ATTEMPTS;
-    const patch = { status: failed ? "failed" : "paid", video_op: "", error: poll.error.slice(0, 1000), updated_at: now() };
-    await db.from("public_ai_video_orders").update(patch).eq("id", order.id).eq("video_op", order.video_op);
-    return { ...order, ...patch };
+  if (!poll.done && Date.now() - new Date(order.updated_at).getTime() > 12 * 60 * 1000) {
+    return await failOrRetry(order, "fal generation timed out");
   }
+  if (!poll.done) return order;
+  if ("error" in poll) return await failOrRetry(order, poll.error);
   const videoPath = `${order.id}/video.mp4`;
   try {
     const raw = await downloadVeo(GEMINI_API_KEY, poll.videoUri);
@@ -558,8 +558,10 @@ async function advance(order: Order): Promise<Order> {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("public video save failed:", msg);
-    await db.from("public_ai_video_orders").update({ error: msg.slice(0, 1000), updated_at: now() }).eq("id", order.id);
-    return order;
+    // Keep the fal job and retry download/ffmpeg on the next poll. Fail only if this has been stuck.
+    if (Date.now() - new Date(order.updated_at).getTime() > 15 * 60 * 1000) return await failOrRetry(order, msg);
+    await db.from("public_ai_video_orders").update({ error: msg.slice(0, 1000) }).eq("id", order.id).eq("status", "processing");
+    return { ...order, error: msg.slice(0, 1000) };
   }
   const shareId = order.share_id || await allocateShareId(order.id);
   const patch = { status: "done", video_path: videoPath, share_id: shareId, video_op: "", error: "", updated_at: now() };
@@ -577,10 +579,55 @@ async function webhookAdvance(id: string) {
   }
 }
 
+function schedule(job: Promise<unknown>) {
+  const guarded = job.catch((e) => console.error("public video job failed:", e instanceof Error ? e.message : e));
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(guarded);
+  else void guarded;
+}
+
+async function failOrRetry(order: Order, message: string): Promise<Order> {
+  const attempts = order.attempts ?? 0;
+  // First start plus up to 2 automatic retries. Payment and coupon stay bound.
+  const retry = attempts < AUTO_ATTEMPTS && attempts < MAX_ATTEMPTS;
+  const patch = {
+    status: retry ? "paid" : "failed",
+    video_op: "",
+    error: message.slice(0, 1000),
+    updated_at: retry ? new Date(Date.now() - 60000).toISOString() : now(),
+  };
+  await db.from("public_ai_video_orders").update(patch).eq("id", order.id).eq("video_op", order.video_op);
+  const next = { ...order, ...patch };
+  if (retry && (await claimStart(next))) schedule(beginVideo(next));
+  return next;
+}
+
+async function advanceJobs() {
+  const { data } = await db.from("public_ai_video_orders")
+    .select("*")
+    .in("status", ["paid", "processing"])
+    .order("updated_at", { ascending: true })
+    .limit(6);
+  const rows = (data ?? []) as Order[];
+  let started = 0;
+  let advanced = 0;
+  for (const order of rows) {
+    if (order.status === "paid" && (await claimStart(order))) {
+      started++;
+      schedule(beginVideo(order));
+    } else if (order.status === "processing") {
+      advanced++;
+      schedule(advance(order));
+    }
+  }
+  return { checked: rows.length, started, advanced };
+}
+
 async function claimStart(order: Order): Promise<boolean> {
   const cutoff = new Date(Date.now() - 15000).toISOString();
   const { data } = await db.from("public_ai_video_orders")
-    .update({ updated_at: new Date(Date.now() + 90000).toISOString() })
+    .update({ status: "processing", updated_at: new Date(Date.now() + 90000).toISOString() })
     .eq("id", order.id).eq("status", order.status).eq("video_op", "").eq("attempts", order.attempts ?? 0)
     .lt("updated_at", cutoff)
     .select("id");
@@ -644,8 +691,8 @@ async function myVideos(req: Request, body: Record<string, unknown>) {
   for (const order of found.values()) {
     if (!order.paid_at && order.status === "pending_payment") continue;
     let current = order;
-    if (current.status === "paid" && await claimStart(current)) current = await beginVideo(current);
-    if (current.status === "processing") current = await advance(current);
+    if (current.status === "paid" && await claimStart(current)) schedule(beginVideo(current));
+    if (current.status === "processing") schedule(advance(current));
     videos.push(await view(current));
   }
   videos.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
