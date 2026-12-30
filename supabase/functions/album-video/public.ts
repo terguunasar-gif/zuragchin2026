@@ -600,6 +600,11 @@ async function webhookAdvance(id: string, body: Record<string, unknown>) {
     }
     if (status === "ERROR") {
       const detail = `${body.error ?? ""} ${JSON.stringify(body.payload ?? {})}`;
+      // fal retries runner 504s on the same request. Poll instead of abandoning that job.
+      if (/504|downstream|timeout|unavailable/i.test(detail)) {
+        await advance(order);
+        return;
+      }
       await failOrRetry(order, detail.slice(0, 1000) || "fal webhook error");
       return;
     }
