@@ -592,6 +592,7 @@ async function webhookAdvance(id: string, body: Record<string, unknown>) {
     }
     const status = String(body.status ?? "");
     const videoUrl = falVideoUrl(body.payload);
+    console.log("fal webhook", id, status || "none", videoUrl ? "video" : "no-video", String(body.error ?? "").slice(0, 180));
     // The webhook already carries the video URL. Using it avoids a second fal result fetch,
     // which is what returned 504 and left paid orders stuck.
     if (status === "OK" && videoUrl) {

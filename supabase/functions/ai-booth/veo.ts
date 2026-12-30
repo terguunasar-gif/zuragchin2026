@@ -322,6 +322,7 @@ async function pollFal(responseUrl: string): Promise<VeoPoll> {
     throw new VeoError(`fal status ${st.status}: ${stText.slice(0, 300)}`, st.status);
   }
   const status = JSON.parse(stText);
+  console.log("fal poll", status?.status ?? "none", status?.error ? String(status.error).slice(0, 180) : "");
   if (status?.status !== "COMPLETED") return { done: false };
   if (status?.error) return { done: true, error: `fal: ${String(status.error).slice(0, 500)}` };
 
@@ -335,6 +336,7 @@ async function pollFal(responseUrl: string): Promise<VeoPoll> {
     text = await res.text();
   }
   if (!res.ok) {
+    console.log("fal result", res.status, text.slice(0, 180));
     if (falTransient(res.status) || res.status === 400 || res.status === 404) return { done: false };
     return { done: true, error: `fal result ${res.status}: ${text.slice(0, 500)}` };
   }
