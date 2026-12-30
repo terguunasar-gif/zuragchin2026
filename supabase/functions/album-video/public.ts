@@ -83,6 +83,7 @@ interface Order {
   client_ip: string;
   updated_at: string;
   expires_at: string;
+  created_at: string;
 }
 
 class HttpError extends Error {
@@ -98,6 +99,8 @@ export async function routePublic(req: Request, path: string): Promise<Response>
     if (req.method === "POST" && path === "/public/invoice") return json(await createInvoice(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/coupon-check") return json(await checkCoupon(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/status") return json(await status(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/my-videos") return json(await myVideos(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/cleanup-videos") return json(await cleanupVideos());
     if (req.method === "POST" && path === "/public/retry") return json(await retry(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-regen") return json(await adminRegen(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-coupons/create") return json(await adminCreateCoupons(req, await readJson(req)));
@@ -609,7 +612,54 @@ async function view(order: Order) {
     canRetry: order.status === "failed" && !!order.paid_at && (order.attempts ?? 0) < MAX_ATTEMPTS,
     error: order.status === "failed" ? friendlyError(order.error) : "",
     overlays: true,
+    createdAt: order.created_at,
+    keepUntil: new Date(new Date(order.created_at).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
   };
+}
+
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+
+function stillKept(order: Order): boolean {
+  return Date.now() - new Date(order.created_at).getTime() < KEEP_MS;
+}
+
+async function myVideos(req: Request, body: Record<string, unknown>) {
+  await cleanupVideos();
+  const user = await userFromRequest(req);
+  const tokens = Array.isArray(body.orders) ? body.orders as { orderId?: string; key?: string }[] : [];
+  const found = new Map<string, Order>();
+  if (user) {
+    const since = new Date(Date.now() - KEEP_MS).toISOString();
+    const { data } = await db.from("public_ai_video_orders").select("*").eq("buyer_id", user.id).gte("created_at", since).order("created_at", { ascending: false }).limit(30);
+    for (const row of (data ?? []) as Order[]) found.set(row.id, row);
+  }
+  for (const token of tokens.slice(0, 20)) {
+    const orderId = str(token.orderId);
+    const key = str(token.key);
+    if (!isUuid(orderId) || !key) continue;
+    const order = await loadOrder(orderId);
+    if (order && timingSafeEqual(order.access_key, key) && stillKept(order)) found.set(order.id, order);
+  }
+  const videos = [];
+  for (const order of found.values()) {
+    if (!order.paid_at && order.status === "pending_payment") continue;
+    let current = order;
+    if (current.status === "paid" && await claimStart(current)) current = await beginVideo(current);
+    if (current.status === "processing") current = await advance(current);
+    videos.push(await view(current));
+  }
+  videos.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return { videos };
+}
+
+async function cleanupVideos() {
+  const cutoff = new Date(Date.now() - KEEP_MS).toISOString();
+  const { data } = await db.from("public_ai_video_orders").select("id, input_path, video_path, poster_path").lt("created_at", cutoff).limit(40);
+  const rows = (data ?? []) as { id: string; input_path: string; video_path: string; poster_path: string }[];
+  const paths = rows.flatMap(r => [r.input_path, r.video_path, r.poster_path].filter(Boolean));
+  if (paths.length) await db.storage.from(BUCKET).remove(paths);
+  if (rows.length) await db.from("public_ai_video_orders").delete().in("id", rows.map(r => r.id));
+  return { deleted: rows.length };
 }
 
 const SHARE_ALPHABET = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";

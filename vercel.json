@@ -70,6 +70,9 @@
       "maxDuration": 30
     }
   },
+  "crons": [
+    { "path": "/api/cleanup-ai-videos", "schedule": "0 18 * * *" }
+  ],
   "headers": [
     {
       "source": "/sw.js",

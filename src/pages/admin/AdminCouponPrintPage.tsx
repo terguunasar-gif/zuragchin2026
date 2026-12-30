@@ -128,45 +128,60 @@ html, body { margin: 0; background: #fff; }
 }
 .ny-year {
   position: absolute;
-  top: 3.1mm;
-  left: 0;
-  right: 0;
-  text-align: center;
+  top: 4.4mm;
+  right: 5.2mm;
   font-family: "Playfair Display", "Noto Serif", "Times New Roman", serif;
   font-weight: 700;
-  font-size: 22px;
-  letter-spacing: 0.08em;
+  font-size: 16px;
+  letter-spacing: 0.04em;
   color: #c4a15a;
-  z-index: 2;
+  z-index: 3;
   line-height: 1;
+  text-shadow: 0 0.2mm 0 #f6e7c1;
 }
+.ny-brand-top {
+  position: absolute;
+  top: 4.2mm;
+  left: 5mm;
+  display: flex;
+  align-items: center;
+  gap: 1.4mm;
+  z-index: 3;
+}
+.ny-brand-top span { font-weight: 800; font-size: 10px; color: #1c1917; }
 .ny-main {
   position: absolute;
-  left: 5.2mm;
-  right: 4.6mm;
-  top: 12.4mm;
-  bottom: 5.6mm;
+  left: 4.6mm;
+  right: 4.4mm;
+  top: 12.6mm;
+  bottom: 5.2mm;
   display: grid;
-  grid-template-columns: 1fr 29.5mm;
-  gap: 2.2mm;
+  grid-template-columns: 24mm 1fr;
+  gap: 2.4mm;
   z-index: 2;
 }
-.ny-brand { display: flex; align-items: center; gap: 1.5mm; margin-top: 0.4mm; }
-.ny-brand span { font-weight: 800; font-size: 10.5px; color: #1c1917; }
+.ny-poster {
+  width: 24mm;
+  height: 42mm;
+  object-fit: cover;
+  border-radius: 1.4mm;
+  display: block;
+  background: #111;
+}
+.ny-poster-cap { margin: 0.6mm 0 0; text-align: center; font-size: 6.4px; color: #6b6258; }
 .ny-kicker {
-  margin: 1.5mm 0 0;
-  font-size: 11.2px;
+  margin: 0;
+  font-size: 10.4px;
   line-height: 1.12;
   font-weight: 800;
-  letter-spacing: 0.01em;
-  color: #b42318;
+  color: #1f4d32;
 }
 .ny-title {
-  margin: 0.4mm 0 0;
-  font-size: 11.2px;
-  line-height: 1.15;
+  margin: 0.2mm 0 0;
+  font-size: 11px;
+  line-height: 1.12;
   font-weight: 800;
-  color: #1f4d32;
+  color: #b42318;
 }
 .ny-ribbon {
   position: relative;
@@ -195,7 +210,8 @@ html, body { margin: 0; background: #fff; }
   background: #fbf6e3;
 }
 .ny-how { margin: 1.1mm 0 0; font-size: 7.2px; line-height: 1.25; color: #57534e; }
-.ny-code-row { display: flex; align-items: center; gap: 1.6mm; margin-top: 1.5mm; }
+.ny-code-row { display: flex; align-items: center; gap: 2mm; margin-top: 1.4mm; }
+.ny-code-col { min-width: 0; }
 .ny-ticket {
   min-width: 30mm;
   padding: 1.2mm 2.6mm 1.1mm;
@@ -254,10 +270,10 @@ html, body { margin: 0; background: #fff; }
 }
 .ny-qr-wrap { position: relative; align-self: center; justify-self: end; }
 .ny-qr {
-  width: 28.5mm;
-  height: 28.5mm;
+  width: 26mm;
+  height: 26mm;
   background: #fff;
-  padding: 1.5mm;
+  padding: 1mm;
   box-sizing: border-box;
   border-radius: 1.2mm;
 }
@@ -412,30 +428,33 @@ export default function AdminCouponPrintPage() {
                 <article key={row.code} className="coupon-card ny">
                   <NewYearArt />
                   <div className="ny-frame" />
+                  <div className="ny-brand-top">
+                    <BrandMark className="w-5 h-5" />
+                    <span>Zuragchin.mn</span>
+                  </div>
                   <div className="ny-year">2027</div>
                   <div className="ny-main">
                     <div>
-                      <div className="ny-brand">
-                        <BrandMark className="w-5 h-5" />
-                        <span>Zuragchin.mn</span>
-                      </div>
-                      <p className="ny-kicker">МЭНДЧИЛГЭЭНИЙ ВИДЕО</p>
-                      <p className="ny-title">ҮҮСГЭХ БЭЛГИЙН КУПОН</p>
+                      <img className="ny-poster" src="/assets/template_poster.jpg" alt="" />
+                      <p className="ny-poster-cap">Видео жишээ</p>
+                    </div>
+                    <div>
+                      <p className="ny-kicker">МЭНДЧИЛГЭЭНИЙ ВИДЕО ҮҮСГЭХ</p>
+                      <p className="ny-title">БЭЛГИЙН КУПОН</p>
                       <div className="ny-ribbon">Шинэ жилийн бэлэг — 1 үнэгүй AI видео</div>
                       <p className="ny-how">Камераар QR уншуулаад зургаа оруулаарай</p>
                       <div className="ny-code-row">
-                        <div className="ny-ticket">
-                          <b>{row.code}</b>
+                        <div className="ny-code-col">
+                          <div className="ny-ticket"><b>{row.code}</b></div>
                           {formatExpiry(row.expires_at) && <p className="ny-expiry">{formatExpiry(row.expires_at)}</p>}
+                          <p className="ny-expiry">zuragchin.mn</p>
                         </div>
-                        <img className="ny-tree" src="/coupon-ny-tree.png" alt="" />
+                        <div className="ny-qr-wrap">
+                          <div className="ny-qr"><img src={row.qr} alt="" /></div>
+                        </div>
                       </div>
                     </div>
-                    <div className="ny-qr-wrap">
-                      <div className="ny-qr"><img src={row.qr} alt="" /></div>
-                    </div>
                   </div>
-                  <div className="ny-site">zuragchin.mn</div>
                 </article>
               );
             }

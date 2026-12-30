@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Camera, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Share2, Ticket, Images } from 'lucide-react';
+import AiVideoReturnBanner from '../components/AiVideoReturnBanner';
 import BrandMark from '../components/BrandMark';
 import CouponScanner from '../components/CouponScanner';
 import VideoAlbumPick from '../components/VideoAlbumPick';
@@ -202,6 +203,7 @@ export default function PublicAiVideoPage() {
         <Link to="/" className="text-stone-400 hover:text-white" aria-label="Нүүр"><ArrowLeft className="w-5 h-5" /></Link>
         <BrandMark />
       </header>
+      <AiVideoReturnBanner />
       <main className="max-w-md mx-auto px-4 py-6 pb-24">
         <p className="text-fuchsia-300 text-xs font-semibold mb-2">{title}</p>
         <h1 className="text-2xl font-extrabold">Зургаа оруулаад видео бүтээнэ</h1>
