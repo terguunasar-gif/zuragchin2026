@@ -54,15 +54,15 @@ export default async function handler(req, res) {
     const basePath = path.join(dir, 'base.mp4');
     const outPath = path.join(dir, 'poster.jpg');
     await writeFile(basePath, Buffer.from(await input.arrayBuffer()));
-    await run(ffmpegPath, [
-      '-y',
-      '-ss', '2.5',
-      '-i', basePath,
-      '-frames:v', '1',
-      '-q:v', '3',
-      outPath,
-    ]);
-    const out = await readFile(outPath);
+    let best = Buffer.alloc(0);
+    for (const at of ['1.2', '2.5', '4.5', '6.5']) {
+      const candidate = path.join(dir, `poster-${at}.jpg`);
+      await run(ffmpegPath, ['-y', '-ss', at, '-i', basePath, '-frames:v', '1', '-q:v', '3', candidate]);
+      const bytes = await readFile(candidate);
+      if (bytes.length > best.length) best = bytes;
+    }
+    await writeFile(outPath, best);
+    const out = best;
     if (out.length < 1000) throw new Error('poster too small');
     res.setHeader('Content-Type', 'image/jpeg');
     res.status(200).send(out);
