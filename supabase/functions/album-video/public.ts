@@ -409,15 +409,27 @@ async function adminCreateCoupons(req: Request, body: Record<string, unknown>) {
 
 async function adminListCoupons(req: Request, body: Record<string, unknown>) {
   await requireSuperAdmin(req);
-  let q = db.from("ai_video_coupons").select("code, label, status, created_at, expires_at, redeemed_at, template_id, theme_id, batch_id, sent_at, recipient_note").order("created_at", { ascending: false }).limit(500);
+  let q = db.from("ai_video_coupons").select("code, label, status, created_at, expires_at, redeemed_at, redeemed_order_id, template_id, theme_id, batch_id, sent_at, recipient_note").order("created_at", { ascending: false }).limit(500);
   const label = str(body.label);
   const batchId = str(body.batchId);
   if (label) q = q.eq("label", label);
   if (batchId) q = q.eq("batch_id", batchId);
   const { data, error } = await q;
   if (error) throw new HttpError(500, error.message);
+  const orderIds = (data ?? []).map((row: { redeemed_order_id?: string | null }) => row.redeemed_order_id).filter((id: string | null | undefined): id is string => !!id);
+  const shareByOrder = new Map<string, string>();
+  if (orderIds.length) {
+    const { data: orders } = await db.from("public_ai_video_orders").select("id, share_id").in("id", orderIds);
+    for (const order of orders ?? []) {
+      if (order.share_id) shareByOrder.set(order.id, order.share_id);
+    }
+  }
+  const coupons = (data ?? []).map((row: { redeemed_order_id?: string | null }) => ({
+    ...row,
+    share_id: row.redeemed_order_id ? (shareByOrder.get(row.redeemed_order_id) || "") : "",
+  }));
   const { data: themes } = await db.from("coupon_themes").select("id, name, colors, background_art, headline, subtext, icon").order("name");
-  return { coupons: data ?? [], themes: themes ?? [] };
+  return { coupons, themes: themes ?? [] };
 }
 
 async function adminMarkCouponSent(req: Request, body: Record<string, unknown>) {
@@ -425,9 +437,12 @@ async function adminMarkCouponSent(req: Request, body: Record<string, unknown>) 
   const code = normalizeCoupon(str(body.code));
   if (code.length < 6) throw new HttpError(400, "Купон олдсонгүй");
   const sent = body.sent !== false;
-  const note = str(body.note).slice(0, 120);
+  const { data: current } = await db.from("ai_video_coupons").select("sent_at, recipient_note").eq("code", code).maybeSingle();
+  if (!current) throw new HttpError(404, "Купон олдсонгүй");
+  const note = typeof body.note === "string" ? str(body.note).slice(0, 120) : String(current.recipient_note || "");
+  const sentAt = sent ? (current.sent_at || now()) : null;
   const { data, error } = await db.from("ai_video_coupons")
-    .update({ sent_at: sent ? now() : null, recipient_note: note })
+    .update({ sent_at: sentAt, recipient_note: note })
     .eq("code", code)
     .select("code, sent_at, recipient_note")
     .maybeSingle();
