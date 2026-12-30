@@ -675,9 +675,16 @@ async function view(order: Order) {
     order = await ensureShare(order);
   }
   let videoUrl = "";
+  let posterUrl = "";
+  let videoExpiresAt = "";
   if (order.status === "done" && order.video_path && order.paid_at) {
     const { data } = await db.storage.from(BUCKET).createSignedUrl(order.video_path, SIGNED_SECONDS);
     videoUrl = data?.signedUrl ?? "";
+    videoExpiresAt = new Date(Date.now() + SIGNED_SECONDS * 1000).toISOString();
+  }
+  if (order.status === "done" && order.poster_path && order.paid_at) {
+    const { data } = await db.storage.from(BUCKET).createSignedUrl(order.poster_path, SIGNED_SECONDS);
+    posterUrl = data?.signedUrl ?? "";
   }
   const shareId = order.status === "done" ? (order.share_id || "") : "";
   return {
@@ -690,6 +697,8 @@ async function view(order: Order) {
     qrText: order.status === "pending_payment" ? order.qpay_qr_text : "",
     urls: order.status === "pending_payment" && Array.isArray(order.qpay_urls) ? order.qpay_urls : [],
     videoUrl,
+    posterUrl,
+    videoExpiresAt,
     shareId,
     shareUrl: shareId ? `${SITE_ORIGIN}/v/${shareId}` : "",
     canRetry: order.status === "failed" && !!order.paid_at && (order.attempts ?? 0) < MAX_ATTEMPTS,
