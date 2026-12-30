@@ -1,4 +1,4 @@
-export const config = { maxDuration: 30 };
+export const config = { maxDuration: 60 };
 
 export default async function handler(req, res) {
   const url = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://srmnkrhaqpghukmygymz.supabase.co';
@@ -8,6 +8,7 @@ export default async function handler(req, res) {
     return;
   }
   const upstream = await fetch(`${url}/functions/v1/album-video/public/advance-jobs`, {
+    signal: AbortSignal.timeout(55000),
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, apikey: key, 'Content-Type': 'application/json' },
     body: '{}',
