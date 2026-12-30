@@ -5,10 +5,20 @@ import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import BrandMark from '../../components/BrandMark';
 
+interface ThemeColors {
+  bg?: string;
+  accent?: string;
+  accent2?: string;
+  text?: string;
+  muted?: string;
+  gold?: string;
+  orange?: string;
+}
+
 interface Theme {
   id: string;
   name: string;
-  colors: { bg?: string; accent?: string; accent2?: string; text?: string; muted?: string };
+  colors: ThemeColors;
   background_art: string;
   headline: string;
   subtext: string;
@@ -24,6 +34,27 @@ interface CouponRow {
   batch_id: string | null;
 }
 
+const LIGHT_THEMES: Record<string, Theme> = {
+  'ny-2027': {
+    id: 'ny-2027',
+    name: 'Шинэ жил 2027',
+    colors: { bg: '#fffdf8', text: '#1c1917', muted: '#57534e', accent: '#b91c1c', accent2: '#166534', gold: '#b8860b', orange: '#ea580c' },
+    background_art: 'christmas',
+    headline: 'Шинэ жилийн бэлэг — 1 үнэгүй AI видео',
+    subtext: 'Камераар QR уншуулаад зурагаа оруулаарай',
+    icon: '2027',
+  },
+  'tsagaan-sar': {
+    id: 'tsagaan-sar',
+    name: 'Цагаан сар',
+    colors: { bg: '#f7fbff', text: '#1e293b', muted: '#475569', accent: '#1d4ed8', accent2: '#0f766e', gold: '#b45309', orange: '#ea580c' },
+    background_art: 'tsagaan',
+    headline: 'Цагаан сарын бэлэг — 1 үнэгүй AI видео',
+    subtext: 'Камераар QR уншуулаад зурагаа оруулаарай',
+    icon: 'сар',
+  },
+};
+
 const PRINT_CSS = `
 @page { size: A4 portrait; margin: 0; }
 html, body { margin: 0; background: #fff; }
@@ -38,47 +69,66 @@ html, body { margin: 0; background: #fff; }
   page-break-after: always;
   break-after: page;
   overflow: hidden;
+  background: #fff;
 }
 .coupon-sheet:last-child { page-break-after: auto; break-after: auto; }
 .coupon-card {
   box-sizing: border-box;
   width: 105mm;
   height: 74.25mm;
-  border: 0.25mm dashed rgba(255,255,255,0.45);
-  padding: 5mm 5mm;
+  border: 0.25mm dashed #a8a29e;
+  padding: 4.6mm 4.8mm 4.2mm;
   display: grid;
-  grid-template-columns: 1fr 36mm;
-  gap: 3.5mm;
+  grid-template-columns: 1fr 34mm;
+  gap: 2.5mm;
   align-items: center;
   overflow: hidden;
   position: relative;
   font-family: "Segoe UI", sans-serif;
+  background-color: #fffdf8;
+  background-image:
+    radial-gradient(rgba(148, 163, 184, 0.28) 0.35px, transparent 0.55px),
+    radial-gradient(rgba(203, 213, 225, 0.45) 0.45px, transparent 0.7px);
+  background-size: 6.5mm 6.5mm, 10mm 10mm;
+  background-position: 0 0, 3mm 4mm;
 }
 .coupon-card::before {
   content: "";
   position: absolute;
   left: 0; right: 0; top: 0;
-  height: 1.6mm;
-  background: linear-gradient(90deg, #fb7185, #f59e0b);
+  height: 1.1mm;
+  background: linear-gradient(90deg, #b91c1c, #b8860b 55%, #ea580c);
 }
-.coupon-brand { display: flex; align-items: center; gap: 2mm; }
-.coupon-brand span { font-weight: 800; font-size: 11px; letter-spacing: -0.02em; }
-.coupon-year { position: absolute; right: 44mm; top: 5mm; font-weight: 900; font-size: 18px; letter-spacing: 0.04em; }
-.coupon-headline { margin: 3mm 0 1.4mm; font-size: 13px; line-height: 1.25; font-weight: 800; }
-.coupon-how { margin: 0; font-size: 9.5px; line-height: 1.3; }
-.coupon-code { margin: 3mm 0 0; font-family: ui-monospace, monospace; font-size: 15px; letter-spacing: 0.16em; font-weight: 800; }
-.coupon-meta { margin: 0.6mm 0 0; font-size: 8px; }
+.coupon-art { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.coupon-body, .coupon-side { position: relative; z-index: 1; }
+.coupon-body { padding-bottom: 7mm; }
+.coupon-brand { display: flex; align-items: center; gap: 1.8mm; }
+.coupon-brand span { font-weight: 800; font-size: 11px; letter-spacing: -0.02em; color: #1c1917; }
+.coupon-year {
+  position: absolute;
+  right: 38.5mm;
+  top: 3.6mm;
+  font-weight: 900;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  color: #b8860b;
+  z-index: 1;
+}
+.coupon-headline { margin: 2.4mm 0 1.1mm; font-size: 12.5px; line-height: 1.22; font-weight: 800; color: #1c1917; }
+.coupon-how { margin: 0; font-size: 9px; line-height: 1.28; }
+.coupon-code { margin: 2.4mm 0 0; font-family: ui-monospace, monospace; font-size: 15px; letter-spacing: 0.14em; font-weight: 800; }
+.coupon-meta { margin: 0.5mm 0 0; font-size: 8px; }
 .coupon-qr {
   align-self: center;
   background: #fff;
-  border-radius: 3mm;
-  padding: 1.6mm;
-  width: 36mm;
-  height: 36mm;
+  border: 0.2mm solid #e7e5e4;
+  border-radius: 2.4mm;
+  padding: 2mm;
+  width: 34mm;
+  height: 34mm;
   box-sizing: border-box;
 }
 .coupon-qr img { width: 100%; height: 100%; display: block; }
-.coupon-spark { position: absolute; width: 1.4mm; height: 1.4mm; border-radius: 50%; opacity: 0.9; }
 @media print {
   .coupon-toolbar { display: none; }
   body { background: #fff; }
@@ -96,6 +146,71 @@ function formatExpiry(value: string | null): string {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
   return `Хүчинтэй: ${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function resolveTheme(theme: Theme | undefined, themeId: string | null): Theme {
+  const fallback = LIGHT_THEMES[themeId || 'ny-2027'] || LIGHT_THEMES['ny-2027'];
+  if (!theme) return fallback;
+  const light = LIGHT_THEMES[theme.id];
+  if (!light) return theme;
+  return {
+    ...theme,
+    colors: light.colors,
+    background_art: light.background_art,
+  };
+}
+
+function Snowflake({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`} stroke="#94a3b8" strokeWidth="0.7" strokeLinecap="round" fill="none">
+      <path d="M0 -4.2 V4.2 M-3.6 -2.1 L3.6 2.1 M-3.6 2.1 L3.6 -2.1" />
+      <path d="M0 -4.2 L-1.1 -2.8 M0 -4.2 L1.1 -2.8 M0 4.2 L-1.1 2.8 M0 4.2 L1.1 2.8" />
+    </g>
+  );
+}
+
+function ChristmasArt() {
+  return (
+    <svg className="coupon-art" viewBox="0 0 105 74" aria-hidden="true">
+      <path d="M2 8 C10 4, 16 11, 24 7 C30 4, 34 9, 40 6" fill="none" stroke="#166534" strokeWidth="1.1" strokeLinecap="round" />
+      <path d="M8 8 l-2 3 M14 7 l1.4 3.2 M21 8 l-1.6 3 M28 6.5 l1.2 3" stroke="#166534" strokeWidth="0.8" strokeLinecap="round" />
+      <path d="M44 3 v5.5" stroke="#b8860b" strokeWidth="0.5" />
+      <circle cx="44" cy="10.4" r="2" fill="#b91c1c" />
+      <path d="M42.8 8.9 h2.4" stroke="#b8860b" strokeWidth="0.6" />
+      <path d="M50.5 3 v4.6" stroke="#b8860b" strokeWidth="0.5" />
+      <circle cx="50.5" cy="9.2" r="1.6" fill="#166534" />
+      <path d="M6 66 l5 -8 5 8 z" fill="#166534" />
+      <path d="M7.2 60.5 l3.8 -6.2 3.8 6.2 z" fill="#15803d" />
+      <path d="M8.4 55.4 l2.6 -4.4 2.6 4.4 z" fill="#166534" />
+      <rect x="10.2" y="66" width="1.6" height="2.4" fill="#92400e" />
+      <circle cx="11" cy="58.2" r="0.7" fill="#b91c1c" />
+      <circle cx="12.4" cy="62.4" r="0.7" fill="#b8860b" />
+      <path d="M4.2 5.2 C2.2 3.4, 1.2 6.4, 4.2 6.6 C7.2 6.4, 6.2 3.4, 4.2 5.2 Z" fill="#b91c1c" />
+      <path d="M4.2 6.6 L2.6 9.2 M4.2 6.6 L5.8 9.2" stroke="#b91c1c" strokeWidth="0.7" strokeLinecap="round" />
+      <circle cx="4.2" cy="6.2" r="0.55" fill="#b8860b" />
+      <Snowflake x={48} y={8} s={0.7} />
+      <Snowflake x={68} y={16} s={0.55} />
+      <Snowflake x={18} y={18} s={0.5} />
+      <circle cx="42" cy="14" r="0.45" fill="#b8860b" />
+      <circle cx="54" cy="6.5" r="0.35" fill="#ea580c" />
+      <circle cx="61" cy="12" r="0.4" fill="#b91c1c" />
+    </svg>
+  );
+}
+
+function TsagaanArt() {
+  return (
+    <svg className="coupon-art" viewBox="0 0 105 74" aria-hidden="true">
+      <circle cx="90" cy="12" r="5.2" fill="none" stroke="#b45309" strokeWidth="0.8" />
+      <circle cx="92.2" cy="11" r="4.2" fill="#f7fbff" />
+      <path d="M4 66 h16" stroke="#1d4ed8" strokeWidth="0.7" />
+      <path d="M6 66 v-6 h4 v6 M12 66 v-8 h4 v8" fill="none" stroke="#0f766e" strokeWidth="0.7" />
+      <Snowflake x={22} y={10} s={0.6} />
+      <Snowflake x={40} y={7} s={0.45} />
+      <circle cx="30" cy="16" r="0.4" fill="#b45309" />
+      <circle cx="48" cy="12" r="0.35" fill="#1d4ed8" />
+    </svg>
+  );
 }
 
 export default function AdminCouponPrintPage() {
@@ -126,7 +241,7 @@ export default function AdminCouponPrintPage() {
       const coupons = ((body.coupons ?? []) as CouponRow[]).filter(c => c.status !== 'redeemed');
       const withQr = [];
       for (const c of coupons) {
-        const qr = await QRCode.toDataURL(`https://www.zuragchin.mn/ai-video?coupon=${c.code}`, { margin: 0, width: 240 });
+        const qr = await QRCode.toDataURL(`https://www.zuragchin.mn/ai-video?coupon=${c.code}`, { margin: 2, width: 280 });
         withQr.push({ ...c, qr });
       }
       setRows(withQr);
@@ -150,36 +265,31 @@ export default function AdminCouponPrintPage() {
       {pages.map((page, pageIndex) => (
         <section className="coupon-sheet" key={pageIndex}>
           {page.map(row => {
-            const theme = themeById.get(row.theme_id || 'ny-2027') || themes[0];
-            const bg = theme?.colors?.bg || '#0b0b0b';
-            const accent = theme?.colors?.accent || '#f5c451';
-            const text = theme?.colors?.text || '#fff7ed';
-            const muted = theme?.colors?.muted || '#d6d3d1';
+            const theme = resolveTheme(themeById.get(row.theme_id || 'ny-2027'), row.theme_id);
+            const colors = theme.colors;
+            const codeColor = colors.accent || '#b91c1c';
+            const gold = colors.gold || '#b8860b';
+            const orange = colors.orange || '#ea580c';
             return (
-              <article key={row.code} className="coupon-card" style={{ background: bg, color: text }}>
-                {theme?.background_art === 'fireworks' && (
-                  <>
-                    <i className="coupon-spark" style={{ left: '18mm', top: '8mm', background: accent }} />
-                    <i className="coupon-spark" style={{ left: '28mm', top: '5mm', background: '#fb7185' }} />
-                    <i className="coupon-spark" style={{ left: '8mm', top: '16mm', background: accent }} />
-                  </>
-                )}
-                {theme?.background_art === 'moon' && (
-                  <i className="coupon-spark" style={{ left: '22mm', top: '6mm', width: '6mm', height: '6mm', background: accent }} />
-                )}
-                <div>
+              <article
+                key={row.code}
+                className="coupon-card"
+                style={{ backgroundColor: colors.bg || '#fffdf8', color: colors.text || '#1c1917' }}
+              >
+                {theme.background_art === 'tsagaan' ? <TsagaanArt /> : <ChristmasArt />}
+                <div className="coupon-year" style={{ color: gold }}>{theme.icon || '2027'}</div>
+                <div className="coupon-body">
                   <div className="coupon-brand">
                     <BrandMark className="w-6 h-6" />
-                    <span>Zuragchin<span style={{ color: accent }}>.mn</span></span>
+                    <span>Zuragchin<span style={{ color: orange }}>.mn</span></span>
                   </div>
-                  <p className="coupon-headline">{theme?.headline || row.label}</p>
-                  <p className="coupon-how" style={{ color: muted }}>{theme?.subtext || 'Камераар QR уншуулаад зурагаа оруулаарай'}</p>
-                  <p className="coupon-code" style={{ color: accent }}>{row.code}</p>
-                  {formatExpiry(row.expires_at) && <p className="coupon-meta" style={{ color: muted }}>{formatExpiry(row.expires_at)}</p>}
-                  <p className="coupon-meta" style={{ color: muted }}>zuragchin.mn</p>
+                  <p className="coupon-headline">{theme.headline || row.label}</p>
+                  <p className="coupon-how" style={{ color: colors.muted }}>{theme.subtext}</p>
+                  <p className="coupon-code" style={{ color: codeColor }}>{row.code}</p>
+                  {formatExpiry(row.expires_at) && <p className="coupon-meta" style={{ color: colors.muted }}>{formatExpiry(row.expires_at)}</p>}
+                  <p className="coupon-meta" style={{ color: colors.muted }}>zuragchin.mn</p>
                 </div>
-                <div>
-                  <div className="coupon-year" style={{ color: accent }}>{theme?.icon || '2027'}</div>
+                <div className="coupon-side">
                   <div className="coupon-qr"><img src={row.qr} alt="" /></div>
                 </div>
               </article>
