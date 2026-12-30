@@ -328,10 +328,13 @@ async function redeemCoupon(code: string, tpl: { id: string; coupon_enabled: boo
     .eq("code", code)
     .is("redeemed_at", null)
     .eq("status", "active")
+    .or(`expires_at.is.null,expires_at.gte."${now()}"`)
     .select("id");
   if (error || !data?.length) {
-    await db.from("public_ai_video_orders").update({ status: "expired", error: "Энэ купон аль хэдийн ашиглагдсан.", updated_at: now() }).eq("id", orderId);
-    throw new HttpError(409, "Энэ купон аль хэдийн ашиглагдсан.");
+    const expired = await couponProblem(code, tpl.id, !!tpl.coupon_enabled);
+    const message = expired || "Энэ купон аль хэдийн ашиглагдсан.";
+    await db.from("public_ai_video_orders").update({ status: "expired", error: message, updated_at: now() }).eq("id", orderId);
+    throw new HttpError(expired ? 400 : 409, message);
   }
 }
 
@@ -344,13 +347,22 @@ async function requireSuperAdmin(req: Request) {
   return user;
 }
 
+function couponExpiry(value: string, themeId: string): string | null {
+  const raw = value || (themeId === "ny-2027" ? "2027-01-05" : "");
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return `${raw}T15:59:59.000Z`;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) throw new HttpError(400, "Хугацаа буруу");
+  return parsed.toISOString();
+}
+
 async function adminCreateCoupons(req: Request, body: Record<string, unknown>) {
   await requireSuperAdmin(req);
   const count = Math.max(1, Math.min(200, Math.round(Number(body.count) || 0)));
   const label = str(body.label).slice(0, 80) || "Бэлэг";
   const templateId = str(body.templateId);
-  const expiresAt = str(body.expiresAt);
   const themeId = str(body.themeId) || "ny-2027";
+  const expiresAt = couponExpiry(str(body.expiresAt), themeId);
   if (templateId && !isUuid(templateId)) throw new HttpError(400, "Загвар буруу");
   const { data: theme } = await db.from("coupon_themes").select("id").eq("id", themeId).maybeSingle();
   if (!theme) throw new HttpError(400, "Загвар дизайн олдсонгүй");

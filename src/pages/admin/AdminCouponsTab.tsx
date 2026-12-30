@@ -36,7 +36,7 @@ export default function AdminCouponsTab() {
   const [templates, setTemplates] = useState<{ id: string; name: string }[]>([]);
   const [count, setCount] = useState('20');
   const [label, setLabel] = useState('Шинэ жилийн бэлэг');
-  const [expires, setExpires] = useState('');
+  const [expires, setExpires] = useState('2027-01-05');
   const [templateId, setTemplateId] = useState('');
   const [themeId, setThemeId] = useState('ny-2027');
   const [themes, setThemes] = useState<{ id: string; name: string }[]>([]);
@@ -68,7 +68,7 @@ export default function AdminCouponsTab() {
         count: Number(count),
         label,
         templateId: templateId || null,
-        expiresAt: expires ? new Date(expires).toISOString() : null,
+        expiresAt: expires ? `${expires}T15:59:59.000Z` : (themeId === 'ny-2027' ? '2027-01-05T15:59:59.000Z' : null),
         themeId,
       });
       await load();
@@ -103,7 +103,11 @@ export default function AdminCouponsTab() {
           <option value="">Бүх загвар</option>
           {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
-        <select className="bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm text-white" value={themeId} onChange={e => setThemeId(e.target.value)}>
+        <select className="bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm text-white" value={themeId} onChange={e => {
+          const next = e.target.value;
+          setThemeId(next);
+          if (next === 'ny-2027' && !expires) setExpires('2027-01-05');
+        }}>
           {themes.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       </div>
