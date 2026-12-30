@@ -297,25 +297,42 @@ async function startFal(o: VeoStartOptions): Promise<string> {
       return `fal|${responseUrl}`;
     }
     lastErr = `fal start ${res.status}: ${text.slice(0, 500)}`;
-    // 422 = параметр буруу → хамгийн бага оролтоор дахин; бусад алдааг шууд шиднэ
-    if (res.status !== 422) throw new VeoError(lastErr, res.status);
+    // 422 = параметр буруу → хамгийн бага оролтоор дахин; 5xx бол нэг удаа дахин илгээнэ
+    if (res.status === 422) continue;
+    if (res.status >= 500 && !minimal) {
+      await new Promise((r) => setTimeout(r, 800));
+      continue;
+    }
+    throw new VeoError(lastErr, res.status);
   }
   throw new VeoError(lastErr, 422);
+}
+
+function falTransient(status: number): boolean {
+  return status === 408 || status === 409 || status === 425 || status === 429 || status >= 500;
 }
 
 async function pollFal(responseUrl: string): Promise<VeoPoll> {
   const auth = { Authorization: `Key ${FAL_KEY}` };
   const st = await fetch(`${responseUrl}/status`, { headers: auth });
   const stText = await st.text();
-  if (!st.ok) throw new VeoError(`fal status ${st.status}: ${stText.slice(0, 300)}`, st.status);
+  // Queue/status 5xx is fal being briefly unavailable. Keep polling; do not fail the paid order.
+  if (!st.ok) {
+    if (falTransient(st.status)) return { done: false };
+    throw new VeoError(`fal status ${st.status}: ${stText.slice(0, 300)}`, st.status);
+  }
   const status = JSON.parse(stText);
   if (status?.status !== "COMPLETED") return { done: false };
   if (status?.error) return { done: true, error: `fal: ${String(status.error).slice(0, 500)}` };
 
   const res = await fetch(responseUrl, { headers: auth });
   const text = await res.text();
-  // Загварын алдаа (аюулгүй байдал, 422, 500) энд ирнэ — дахин оролдох шаардлагатай
-  if (!res.ok) return { done: true, error: `fal result ${res.status}: ${text.slice(0, 500)}` };
+  // COMPLETED can still return 504 downstream_service_unavailable while the result is settling.
+  // 400/404 right after COMPLETED also means the result is not readable yet.
+  if (!res.ok) {
+    if (falTransient(res.status) || res.status === 400 || res.status === 404) return { done: false };
+    return { done: true, error: `fal result ${res.status}: ${text.slice(0, 500)}` };
+  }
   const data = JSON.parse(text);
   const url = data?.video?.url ?? data?.videos?.[0]?.url ?? "";
   if (!url) return { done: true, error: `fal: no video (${text.slice(0, 300)})` };
