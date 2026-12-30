@@ -8,6 +8,9 @@ interface CouponRow {
   expires_at: string | null;
   redeemed_at: string | null;
   template_id: string | null;
+  theme_id: string | null;
+  batch_id: string | null;
+  created_at?: string;
 }
 
 const FN = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/album-video`;
@@ -35,13 +38,16 @@ export default function AdminCouponsTab() {
   const [label, setLabel] = useState('Шинэ жилийн бэлэг');
   const [expires, setExpires] = useState('');
   const [templateId, setTemplateId] = useState('');
+  const [themeId, setThemeId] = useState('ny-2027');
+  const [themes, setThemes] = useState<{ id: string; name: string }[]>([]);
   const [rows, setRows] = useState<CouponRow[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function load() {
-    const data = await adminCall<{ coupons: CouponRow[] }>('/public/admin-coupons/list', {});
+    const data = await adminCall<{ coupons: CouponRow[]; themes: { id: string; name: string }[] }>('/public/admin-coupons/list', {});
     setRows(data.coupons);
+    setThemes(data.themes || []);
   }
 
   useEffect(() => {
@@ -58,13 +64,15 @@ export default function AdminCouponsTab() {
   async function create() {
     setBusy(true); setError('');
     try {
-      await adminCall('/public/admin-coupons/create', {
+      const created = await adminCall<{ batchId: string }>('/public/admin-coupons/create', {
         count: Number(count),
         label,
         templateId: templateId || null,
         expiresAt: expires ? new Date(expires).toISOString() : null,
+        themeId,
       });
       await load();
+      window.open(`/admin/coupons/print?batch=${encodeURIComponent(created.batchId)}`, '_blank', 'noopener');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Үүсгэж чадсангүй');
     } finally {
@@ -95,13 +103,23 @@ export default function AdminCouponsTab() {
           <option value="">Бүх загвар</option>
           {templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
+        <select className="bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm text-white" value={themeId} onChange={e => setThemeId(e.target.value)}>
+          {themes.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" onClick={create} disabled={busy} className="bg-amber-500 text-stone-950 font-semibold rounded-xl px-4 py-2 text-sm disabled:opacity-50">Багц үүсгэх</button>
         <button type="button" onClick={exportCsv} className="bg-white/10 text-white rounded-xl px-4 py-2 text-sm">CSV</button>
-        <a href="/admin/coupons/print" className="bg-white/10 text-white rounded-xl px-4 py-2 text-sm">Хэвлэх</a>
+        <a href="/admin/coupons/print" className="bg-white/10 text-white rounded-xl px-4 py-2 text-sm">Бүгдийг хэвлэх</a>
       </div>
       {error && <p className="text-red-400 text-sm">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        {[...new Set(rows.map(r => r.batch_id).filter(Boolean))].map(batch => (
+          <a key={batch} href={`/admin/coupons/print?batch=${encodeURIComponent(batch || '')}`} className="text-xs bg-white/10 text-amber-200 rounded-lg px-3 py-1.5">
+            Багц дахин хэвлэх · {rows.filter(r => r.batch_id === batch).length}
+          </a>
+        ))}
+      </div>
       <div className="overflow-x-auto border border-white/10 rounded-2xl">
         <table className="w-full text-sm">
           <thead className="text-stone-400 text-left">
