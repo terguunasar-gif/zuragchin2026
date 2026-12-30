@@ -397,7 +397,7 @@ export default function AdminCouponPrintPage() {
       const coupons = ((body.coupons ?? []) as CouponRow[]).filter(c => c.status !== 'redeemed');
       const withQr = [];
       for (const c of coupons) {
-        const qr = await QRCode.toDataURL(`https://www.zuragchin.mn/ai-video?coupon=${c.code}`, { margin: 2, width: 280 });
+        const qr = await QRCode.toDataURL(`https://www.zuragchin.mn/gift/${c.code}`, { margin: 2, width: 280 });
         withQr.push({ ...c, qr });
       }
       setRows(withQr);

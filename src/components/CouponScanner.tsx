@@ -7,6 +7,8 @@ function codeFromScan(raw: string): string {
     const url = new URL(text);
     const coupon = url.searchParams.get('coupon');
     if (coupon) return coupon.trim().toUpperCase();
+    const gift = url.pathname.match(/\/gift\/([A-Za-z0-9]{6,12})\/?$/);
+    if (gift) return gift[1].toUpperCase();
   } catch { /* plain code */ }
   return text.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
