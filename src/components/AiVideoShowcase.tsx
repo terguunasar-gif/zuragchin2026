@@ -89,7 +89,7 @@ export default function AiVideoShowcase() {
               <button
                 type="button"
                 onClick={tryTemplate}
-                className="min-w-0 flex-1 basis-0 bg-gradient-to-r from-fuchsia-500 to-amber-500 hover:brightness-110 text-stone-950 font-extrabold px-2 py-3 rounded-2xl text-sm sm:text-base"
+                className="min-w-0 flex-1 basis-0 border border-transparent bg-gradient-to-r from-fuchsia-500 to-amber-500 hover:brightness-110 text-stone-950 font-extrabold px-2 py-3 rounded-2xl text-sm sm:text-base"
               >
                 Турших
               </button>
