@@ -98,6 +98,7 @@ export async function routePublic(req: Request, path: string): Promise<Response>
     if (req.method === "GET" && path === "/public/share") return json(await publicShare(req));
     if (req.method === "POST" && path === "/public/invoice") return json(await createInvoice(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/coupon-check") return json(await checkCoupon(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/gift-status") return json(await giftStatus(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/status") return json(await status(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/my-videos") return json(await myVideos(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/save-contact") return json(await saveContact(req, await readJson(req)));
@@ -109,6 +110,7 @@ export async function routePublic(req: Request, path: string): Promise<Response>
     if (req.method === "POST" && path === "/public/admin-regen") return json(await adminRegen(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-coupons/create") return json(await adminCreateCoupons(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-coupons/list") return json(await adminListCoupons(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/admin-coupons/sent") return json(await adminMarkCouponSent(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-coupons/themes") return json(await adminListThemes(req));
     if (req.method === "POST" && path === "/public/qpay-callback") {
       const url = new URL(req.url);
@@ -323,6 +325,21 @@ async function checkCoupon(req: Request, body: Record<string, unknown>) {
   return { ok: true };
 }
 
+async function giftStatus(req: Request, body: Record<string, unknown>) {
+  const code = normalizeCoupon(str(body.code));
+  if (code.length < 6) return { state: "invalid" };
+  const { data } = await db.from("ai_video_coupons").select("status, expires_at, redeemed_at, template_id").eq("code", code).maybeSingle();
+  if (!data || (data.status !== "active" && data.status !== "redeemed")) return { state: "invalid" };
+  if (data.redeemed_at || data.status === "redeemed") return { state: "used" };
+  if (data.expires_at && new Date(data.expires_at).getTime() < Date.now()) return { state: "expired" };
+  let templateSlug = "ny-2027";
+  if (data.template_id) {
+    const { data: tpl } = await db.from("ai_video_templates").select("slug").eq("id", data.template_id).maybeSingle();
+    if (tpl?.slug) templateSlug = tpl.slug;
+  }
+  return { state: "active", templateSlug, expiresAt: data.expires_at };
+}
+
 async function redeemCoupon(code: string, tpl: { id: string; coupon_enabled: boolean }, orderId: string, ip: string) {
   await assertCouponRate(ip);
   const problem = await couponProblem(code, tpl.id, !!tpl.coupon_enabled);
@@ -392,7 +409,7 @@ async function adminCreateCoupons(req: Request, body: Record<string, unknown>) {
 
 async function adminListCoupons(req: Request, body: Record<string, unknown>) {
   await requireSuperAdmin(req);
-  let q = db.from("ai_video_coupons").select("code, label, status, created_at, expires_at, redeemed_at, template_id, theme_id, batch_id").order("created_at", { ascending: false }).limit(500);
+  let q = db.from("ai_video_coupons").select("code, label, status, created_at, expires_at, redeemed_at, template_id, theme_id, batch_id, sent_at, recipient_note").order("created_at", { ascending: false }).limit(500);
   const label = str(body.label);
   const batchId = str(body.batchId);
   if (label) q = q.eq("label", label);
@@ -401,6 +418,22 @@ async function adminListCoupons(req: Request, body: Record<string, unknown>) {
   if (error) throw new HttpError(500, error.message);
   const { data: themes } = await db.from("coupon_themes").select("id, name, colors, background_art, headline, subtext, icon").order("name");
   return { coupons: data ?? [], themes: themes ?? [] };
+}
+
+async function adminMarkCouponSent(req: Request, body: Record<string, unknown>) {
+  await requireSuperAdmin(req);
+  const code = normalizeCoupon(str(body.code));
+  if (code.length < 6) throw new HttpError(400, "Купон олдсонгүй");
+  const sent = body.sent !== false;
+  const note = str(body.note).slice(0, 120);
+  const { data, error } = await db.from("ai_video_coupons")
+    .update({ sent_at: sent ? now() : null, recipient_note: note })
+    .eq("code", code)
+    .select("code, sent_at, recipient_note")
+    .maybeSingle();
+  if (error) throw new HttpError(500, error.message);
+  if (!data) throw new HttpError(404, "Купон олдсонгүй");
+  return { coupon: data };
 }
 
 async function adminListThemes(req: Request) {

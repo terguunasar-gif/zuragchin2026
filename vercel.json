@@ -34,6 +34,7 @@
     { "src": "^/ai-booth/?$", "dest": "/ai-booth.html" },
     { "src": "^/ai-video/?$", "dest": "/app.html" },
     { "src": "^/ai-video/try/?$", "dest": "/app.html" },
+    { "src": "^/gift/([A-Za-z0-9]{6,12})/?$", "dest": "/api/gift?code=$1" },
     { "src": "^/v/([A-Za-z0-9]{12,24})/?$", "dest": "/api/video-share?id=$1" },
     { "src": "^/v2/([A-Za-z0-9]{12,24})/?$", "dest": "/api/video-share?id=$1&fresh=2" },
     { "src": "^/terms/?$", "dest": "/terms.html" },
@@ -68,6 +69,14 @@
     },
     "api/video-share-media.js": {
       "maxDuration": 30
+    },
+    "api/gift-image.js": {
+      "maxDuration": 30,
+      "includeFiles": "{public/{coupon-ny-pine-left.png,coupon-ny-pine-right.png,icon-192.png},api/fonts/**}"
+    },
+    "api/gift-card.js": {
+      "maxDuration": 30,
+      "includeFiles": "{public/{coupon-ny-pine-left.png,coupon-ny-pine-right.png,icon-192.png},api/fonts/**}"
     }
   },
   "crons": [

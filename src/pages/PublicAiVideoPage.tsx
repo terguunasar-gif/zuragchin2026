@@ -51,7 +51,8 @@ export default function PublicAiVideoPage() {
       setTitle(o.title);
       setCouponEnabled(o.couponEnabled !== false);
     }).catch(() => {});
-    const savedCoupon = recallCoupon();
+    const queryCoupon = params.get('coupon') || '';
+    const savedCoupon = queryCoupon ? rememberCoupon(queryCoupon) : recallCoupon();
     if (savedCoupon) { setCouponCode(savedCoupon); setCouponOpen(true); }
     const albumPhoto = takeAlbumPhoto();
     if (albumPhoto) setPreview(albumPhoto);
