@@ -13,9 +13,10 @@ import AdminAiTemplatesTab from './AdminAiTemplatesTab';
 import AdminVideoTemplatesTab from './AdminVideoTemplatesTab';
 import AdminStudiosTab from './AdminStudiosTab';
 import AdminHelpBotTab from './AdminHelpBotTab';
+import AdminCouponsTab from './AdminCouponsTab';
 import BrandMark from '../../components/BrandMark';
 
-type AdminTab = 'overview' | 'users' | 'albums' | 'payouts' | 'wallet' | 'ai' | 'video' | 'studios' | 'helpbot';
+type AdminTab = 'overview' | 'users' | 'albums' | 'payouts' | 'wallet' | 'ai' | 'video' | 'coupons' | 'studios' | 'helpbot';
 
 const TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: 'overview', label: 'Нэгдсэн',   icon: <LayoutDashboard className="w-4 h-4" /> },
@@ -25,6 +26,7 @@ const TABS: { id: AdminTab; label: string; icon: React.ReactNode }[] = [
   { id: 'wallet',   label: 'Платформ',   icon: <Wallet className="w-4 h-4" /> },
   { id: 'ai',       label: 'AI темплет', icon: <Sparkles className="w-4 h-4" /> },
   { id: 'video',    label: 'AI видео',   icon: <Clapperboard className="w-4 h-4" /> },
+  { id: 'coupons',  label: 'Купон',      icon: <Sparkles className="w-4 h-4" /> },
   { id: 'studios',  label: 'Студи',      icon: <Store className="w-4 h-4" /> },
   { id: 'helpbot',  label: 'Чатбот',     icon: <MessageCircle className="w-4 h-4" /> },
 ];
@@ -93,7 +95,7 @@ export default function AdminDashboard() {
 
         {/* Tab navigation — horizontal scroll on mobile */}
         <div className="flex gap-1 bg-white/5 border border-white/10 rounded-xl p-1 mb-8 overflow-x-auto">
-          {TABS.map(tab => (
+          {TABS.filter(tab => tab.id !== 'coupons' || profile?.role?.includes('super_admin')).map(tab => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
@@ -118,6 +120,7 @@ export default function AdminDashboard() {
           {activeTab === 'wallet'   && <AdminWalletTab />}
           {activeTab === 'ai'       && <AdminAiTemplatesTab />}
           {activeTab === 'video'    && <AdminVideoTemplatesTab />}
+          {activeTab === 'coupons'  && profile?.role?.includes('super_admin') && <AdminCouponsTab />}
           {activeTab === 'studios'  && <AdminStudiosTab />}
           {activeTab === 'helpbot'  && <AdminHelpBotTab />}
         </div>

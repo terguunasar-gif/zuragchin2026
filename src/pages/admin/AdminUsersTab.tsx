@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import AdminUserEarningsModal from './AdminUserEarningsModal';
 import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../contexts/AuthContext';
 import type { UserRole } from '../../lib/supabase';
 
 interface AdminUser {
@@ -16,16 +17,19 @@ interface AdminUser {
   total_earned: number;
 }
 
-const ROLES: UserRole[] = ['organizer', 'photographer', 'buyer', 'admin'];
+const ROLES: UserRole[] = ['organizer', 'photographer', 'buyer', 'admin', 'super_admin'];
 
 const ROLE_COLOR: Record<string, string> = {
   organizer:    'text-amber-400 bg-amber-500/10 border-amber-500/20',
   photographer: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
   buyer:        'text-green-400 bg-green-500/10 border-green-500/20',
   admin:        'text-red-400 bg-red-500/10 border-red-500/20',
+  super_admin:  'text-amber-300 bg-amber-500/10 border-amber-500/20',
 };
 
 export default function AdminUsersTab() {
+  const { profile } = useAuth();
+  const canGrantSuper = !!profile?.role?.includes('super_admin');
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [filtered, setFiltered] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -80,6 +84,7 @@ export default function AdminUsersTab() {
   function toggleSelectedRole(r: UserRole) {
     setSelectedRoles(prev => {
       if (r === 'buyer') return prev; // buyer always stays
+      if (r === 'super_admin' && !canGrantSuper) return prev;
       return prev.includes(r) ? prev.filter(x => x !== r) : [...prev, r];
     });
   }
@@ -88,12 +93,15 @@ export default function AdminUsersTab() {
     if (!roleModal) return;
     setSaving(true);
     setSaveError('');
+    const nextRoles = canGrantSuper
+      ? selectedRoles
+      : [...selectedRoles.filter(r => r !== 'super_admin'), ...(roleModal.user.role.includes('super_admin') ? ['super_admin' as UserRole] : [])];
     const { error } = await supabase
       .from('users')
-      .update({ role: selectedRoles })
+      .update({ role: nextRoles })
       .eq('id', roleModal.user.id);
     if (error) { setSaveError(error.message); setSaving(false); return; }
-    setUsers(prev => prev.map(u => u.id === roleModal.user.id ? { ...u, role: selectedRoles } : u));
+    setUsers(prev => prev.map(u => u.id === roleModal.user.id ? { ...u, role: nextRoles } : u));
     setRoleModal(null);
     setSaving(false);
   }

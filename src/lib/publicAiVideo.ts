@@ -11,6 +11,7 @@ export interface PublicVideoOffer {
   slug: string;
   poster: string;
   overlays: boolean;
+  couponEnabled?: boolean;
 }
 
 export interface PublicVideoState {
@@ -43,10 +44,14 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const publicAiVideoApi = {
-  offer: () => call<PublicVideoOffer>('/public/offer'),
-  invoice: (image: string) => call<PublicVideoState>('/public/invoice', {
+  offer: (template = 'ny-2027') => call<PublicVideoOffer>(`/public/offer?template=${encodeURIComponent(template)}`),
+  invoice: (image: string, templateSlug = 'ny-2027', couponCode = '') => call<PublicVideoState>('/public/invoice', {
     method: 'POST',
-    body: JSON.stringify({ image, adultConfirmed: true }),
+    body: JSON.stringify({ image, adultConfirmed: true, templateSlug, couponCode }),
+  }),
+  checkCoupon: (code: string, templateSlug = 'ny-2027') => call<{ ok: boolean }>('/public/coupon-check', {
+    method: 'POST',
+    body: JSON.stringify({ code, templateSlug }),
   }),
   status: (orderId: string, key: string) => call<PublicVideoState>('/public/status', {
     method: 'POST',

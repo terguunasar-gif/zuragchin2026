@@ -3,7 +3,7 @@
  * Payment, sign-in, and dashboard pages stay on the network so a cached
  * shell cannot replay a receipt, offer, booth, or session screen.
  */
-const SENSITIVE_PATH = /^\/(?:dashboard|auth|receipt|offer|booth|v)(?:\/|$)/;
+const SENSITIVE_PATH = /^\/(?:dashboard|auth|receipt|offer|booth|v|v2)(?:\/|$)/;
 
 export function isSensitivePath(pathname: string): boolean {
   const trimmed = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;

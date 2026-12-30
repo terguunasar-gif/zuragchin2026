@@ -11,7 +11,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   },
 });
 
-export type UserRole = 'organizer' | 'photographer' | 'buyer' | 'admin';
+export type UserRole = 'organizer' | 'photographer' | 'buyer' | 'admin' | 'super_admin';
 
 export interface UserProfile {
   id: string;

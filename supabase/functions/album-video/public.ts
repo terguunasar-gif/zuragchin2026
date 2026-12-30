@@ -93,12 +93,15 @@ class HttpError extends Error {
 
 export async function routePublic(req: Request, path: string): Promise<Response> {
   try {
-    if (req.method === "GET" && path === "/public/offer") return json(await offer());
+    if (req.method === "GET" && path === "/public/offer") return json(await offer(req));
     if (req.method === "GET" && path === "/public/share") return json(await publicShare(req));
     if (req.method === "POST" && path === "/public/invoice") return json(await createInvoice(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/coupon-check") return json(await checkCoupon(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/status") return json(await status(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/retry") return json(await retry(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/admin-regen") return json(await adminRegen(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/admin-coupons/create") return json(await adminCreateCoupons(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/admin-coupons/list") return json(await adminListCoupons(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/qpay-callback") {
       const url = new URL(req.url);
       await qpayCallback(url.searchParams.get("order") ?? "", await req.json().catch(() => ({})));
@@ -121,16 +124,34 @@ export async function routePublic(req: Request, path: string): Promise<Response>
   }
 }
 
-async function offer() {
+async function offer(req: Request) {
   const s = await settings();
+  const slug = new URL(req.url).searchParams.get("template") || "ny-2027";
+  const tpl = await loadTemplate(slug);
+  const ny = !tpl || tpl.slug === "ny-2027";
   return {
     enabled: s.enabled,
-    price: s.price,
-    title: "Шинэ он 2027",
-    slug: "ny-2027",
-    poster: "/assets/template_poster.jpg",
-    overlays: true,
+    price: ny ? s.price : await albumVideoPrice(),
+    title: tpl?.name || "Шинэ он 2027",
+    slug: tpl?.slug || "ny-2027",
+    poster: tpl?.preview_url || "/assets/template_poster.jpg",
+    overlays: ny,
+    couponEnabled: tpl ? !!tpl.coupon_enabled : true,
   };
+}
+
+async function albumVideoPrice(): Promise<number> {
+  const { data } = await db.from("platform_settings").select("value").eq("key", "album_video_price").maybeSingle();
+  const n = Number(data?.value);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : 10000;
+}
+
+async function loadTemplate(slug: string) {
+  const { data } = await db.from("ai_video_templates")
+    .select("id, slug, name, prompt, preview_url, coupon_enabled, is_active")
+    .eq("slug", slug).maybeSingle();
+  if (!data || data.is_active === false) return null;
+  return data as { id: string; slug: string; name: string; prompt: string; preview_url: string; coupon_enabled: boolean; is_active: boolean };
 }
 
 async function settings() {
@@ -155,6 +176,12 @@ async function createInvoice(req: Request, body: Record<string, unknown>) {
   const ip = clientIp(req);
   await assertRate(ip);
 
+  const slug = str(body.templateSlug) || "ny-2027";
+  const tpl = await loadTemplate(slug);
+  if (!tpl) throw new HttpError(404, "Загвар олдсонгүй");
+  const price = tpl.slug === "ny-2027" ? s.price : await albumVideoPrice();
+  const couponCode = normalizeCoupon(str(body.couponCode));
+
   const user = await userFromRequest(req);
   const id = crypto.randomUUID();
   const accessKey = crypto.randomUUID().replace(/-/g, "");
@@ -169,19 +196,29 @@ async function createInvoice(req: Request, body: Record<string, unknown>) {
 
   const { error: insErr } = await db.from("public_ai_video_orders").insert({
     id,
-    template_slug: "ny-2027",
-    template_title: "Шинэ он 2027",
+    template_slug: tpl.slug,
+    template_title: tpl.name,
     buyer_id: user?.id ?? null,
     access_key: accessKey,
     status: "pending_payment",
-    amount_mnt: s.price,
+    amount_mnt: couponCode ? 0 : price,
+    payment_method: couponCode ? "coupon" : "qpay",
+    coupon_code: couponCode,
     input_path: inputPath,
     client_ip: ip,
     expires_at: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString(),
   });
   if (insErr) throw new Error(`insert: ${insErr.message}`);
 
-  if (s.price === 0) {
+  if (couponCode) {
+    await redeemCoupon(couponCode, tpl, id, ip);
+    await markPaid(id, "coupon");
+    const paid = await loadOrder(id);
+    if (paid && (await claimStart(paid))) await beginVideo(paid);
+    return view(await loadOrder(id) ?? paid!);
+  }
+
+  if (price === 0) {
     await markPaid(id, "free");
     const paid = await loadOrder(id);
     if (paid && (await claimStart(paid))) await beginVideo(paid);
@@ -192,8 +229,8 @@ async function createInvoice(req: Request, body: Record<string, unknown>) {
   try {
     const token = await qpayToken();
     invoice = await qpayCreateInvoice(token, {
-      amount: s.price,
-      description: "Zuragchin.mn Шинэ он 2027 видео",
+      amount: price,
+      description: `Zuragchin.mn ${tpl.name} видео`,
       callbackUrl: `${SUPABASE_URL}/functions/v1/album-video/public/qpay-callback?order=${id}`,
     });
   } catch (e) {
@@ -230,6 +267,111 @@ async function status(req: Request, body: Record<string, unknown>) {
   }
   if (order.status === "processing") order = await advance(order);
   return view(order);
+}
+
+const COUPON_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function normalizeCoupon(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+}
+
+function newCouponCode(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (const b of bytes) out += COUPON_ALPHABET[b % COUPON_ALPHABET.length];
+  return out;
+}
+
+async function assertCouponRate(ip: string) {
+  if (!ip) return;
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const { count } = await db.from("ai_video_coupon_attempts").select("id", { count: "exact", head: true })
+    .eq("client_ip", ip).gte("created_at", since);
+  if ((count ?? 0) >= 12) throw new HttpError(429, "Богино хугацаанд хэт олон купон оролдлоо. Түр хүлээгээд дахин оролдоно уу.");
+  await db.from("ai_video_coupon_attempts").insert({ client_ip: ip });
+}
+
+async function couponProblem(code: string, templateId: string | null, couponEnabled: boolean): Promise<string> {
+  if (!couponEnabled) return "Энэ загварт купон ашиглах боломжгүй.";
+  if (code.length < 6) return "Купон олдсонгүй.";
+  const { data } = await db.from("ai_video_coupons").select("id, template_id, status, expires_at, redeemed_at").eq("code", code).maybeSingle();
+  if (!data) return "Купон олдсонгүй.";
+  if (data.redeemed_at || data.status === "redeemed") return "Энэ купон аль хэдийн ашиглагдсан.";
+  if (data.status !== "active") return "Купон олдсонгүй.";
+  if (data.expires_at && new Date(data.expires_at).getTime() < Date.now()) return "Купоны хугацаа дууссан.";
+  if (data.template_id && templateId && data.template_id !== templateId) return "Энэ купон энэ загварт хүчингүй.";
+  return "";
+}
+
+async function checkCoupon(req: Request, body: Record<string, unknown>) {
+  const ip = clientIp(req);
+  await assertCouponRate(ip);
+  const slug = str(body.templateSlug) || "ny-2027";
+  const tpl = await loadTemplate(slug);
+  if (!tpl) throw new HttpError(404, "Загвар олдсонгүй");
+  const problem = await couponProblem(normalizeCoupon(str(body.code)), tpl.id, !!tpl.coupon_enabled);
+  if (problem) throw new HttpError(400, problem);
+  return { ok: true };
+}
+
+async function redeemCoupon(code: string, tpl: { id: string; coupon_enabled: boolean }, orderId: string, ip: string) {
+  await assertCouponRate(ip);
+  const problem = await couponProblem(code, tpl.id, !!tpl.coupon_enabled);
+  if (problem) {
+    await db.from("public_ai_video_orders").update({ status: "expired", error: problem, updated_at: now() }).eq("id", orderId);
+    throw new HttpError(400, problem);
+  }
+  const { data, error } = await db.from("ai_video_coupons")
+    .update({ status: "redeemed", redeemed_at: now(), redeemed_order_id: orderId })
+    .eq("code", code)
+    .is("redeemed_at", null)
+    .eq("status", "active")
+    .select("id");
+  if (error || !data?.length) {
+    await db.from("public_ai_video_orders").update({ status: "expired", error: "Энэ купон аль хэдийн ашиглагдсан.", updated_at: now() }).eq("id", orderId);
+    throw new HttpError(409, "Энэ купон аль хэдийн ашиглагдсан.");
+  }
+}
+
+async function requireSuperAdmin(req: Request) {
+  const user = await userFromRequest(req);
+  if (!user) throw new HttpError(401, "Нэвтэрнэ үү");
+  const { data: profile } = await db.from("users").select("role").eq("id", user.id).maybeSingle();
+  const roles: string[] = Array.isArray(profile?.role) ? profile!.role : [String(profile?.role ?? "")];
+  if (!roles.includes("super_admin")) throw new HttpError(403, "Зөвхөн супер админ");
+  return user;
+}
+
+async function adminCreateCoupons(req: Request, body: Record<string, unknown>) {
+  await requireSuperAdmin(req);
+  const count = Math.max(1, Math.min(200, Math.round(Number(body.count) || 0)));
+  const label = str(body.label).slice(0, 80) || "Бэлэг";
+  const templateId = str(body.templateId);
+  const expiresAt = str(body.expiresAt);
+  if (templateId && !isUuid(templateId)) throw new HttpError(400, "Загвар буруу");
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    rows.push({
+      code: newCouponCode(),
+      label,
+      template_id: templateId || null,
+      expires_at: expiresAt || null,
+    });
+  }
+  const { data, error } = await db.from("ai_video_coupons").insert(rows).select("code, label, status, expires_at, template_id");
+  if (error) throw new HttpError(500, error.message);
+  return { coupons: data ?? [] };
+}
+
+async function adminListCoupons(req: Request, body: Record<string, unknown>) {
+  await requireSuperAdmin(req);
+  let q = db.from("ai_video_coupons").select("code, label, status, created_at, expires_at, redeemed_at, template_id").order("created_at", { ascending: false }).limit(500);
+  const label = str(body.label);
+  if (label) q = q.eq("label", label);
+  const { data, error } = await q;
+  if (error) throw new HttpError(500, error.message);
+  return { coupons: data ?? [] };
 }
 
 async function adminRegen(req: Request, body: Record<string, unknown>) {
@@ -310,12 +452,22 @@ async function beginVideo(order: Order): Promise<Order> {
     if (error || !blob) throw new Error("Эх зураг олдсонгүй");
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const mimeType = sniffMime(bytes);
-    const start = await composeStartFrame(order.id, mimeType, bytes);
+    const ny = order.template_slug === "ny-2027";
+    const start = ny ? await composeStartFrame(order.id, mimeType, bytes) : { mimeType, bytes };
+    const tpl = ny ? null : await loadTemplate(order.template_slug);
+    const prompt = ny
+      ? NY_2027_PROMPT
+      : [
+        `An 8-second video that starts from this exact photo.`,
+        "Keep every person's face, identity and hairstyle recognisable throughout.",
+        (tpl?.prompt || "Natural cinematic motion.").trim(),
+        "No text, no letters, no captions, no logos, no watermarks. No children.",
+      ].join(" ");
     const op = await startVeo({
       apiKey: GEMINI_API_KEY,
       model: VIDEO_MODEL,
       image: { mimeType: start.mimeType, data: bytesToBase64(start.bytes) },
-      prompt: NY_2027_PROMPT,
+      prompt,
       durationSeconds: 8,
       aspectRatio: "9:16",
       resolution: "720p",
@@ -362,8 +514,8 @@ async function advance(order: Order): Promise<Order> {
     const rawPath = `${order.id}/raw.mp4`;
     const { error: rawErr } = await db.storage.from(BUCKET).upload(rawPath, raw, { contentType: "video/mp4", upsert: true });
     if (rawErr) throw new Error(`raw upload: ${rawErr.message}`);
-    // The overlay API fetches the public model URL and composites the alpha WebM with ffmpeg.
-    const bytes = await overlayVideo(poll.videoUri);
+    // New Year videos get the logo and greeting overlay. Other templates keep the generated video.
+    const bytes = order.template_slug === "ny-2027" ? await overlayVideo(poll.videoUri) : raw;
     const { error } = await db.storage.from(BUCKET).upload(videoPath, bytes, { contentType: "video/mp4", upsert: true });
     if (error) throw new Error(`upload: ${error.message}`);
     try {

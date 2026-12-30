@@ -28,6 +28,7 @@ const PublicAlbumPage = lazy(() => import('./pages/PublicAlbumPage'));
 const AlbumScreenPage = lazy(() => import('./pages/AlbumScreenPage'));
 const ReceiptPage = lazy(() => import('./pages/ReceiptPage'));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const AdminCouponPrintPage = lazy(() => import('./pages/admin/AdminCouponPrintPage'));
 const EventListingsPage = lazy(() => import('./pages/EventListingsPage'));
 const HomePage = lazy(() => import('./pages/HomePage'));
 const AlbumWizardPage = lazy(() => import('./pages/AlbumWizardPage'));
@@ -152,6 +153,10 @@ export default function App() {
           <Route
             path="/admin"
             element={<AdminRoute><AdminDashboard /></AdminRoute>}
+          />
+          <Route
+            path="/admin/coupons/print"
+            element={<AdminRoute><AdminCouponPrintPage /></AdminRoute>}
           />
           <Route path="/listings" element={<EventListingsPage />} />
           <Route path="/explore" element={<ExploreAlbumsPage />} />
