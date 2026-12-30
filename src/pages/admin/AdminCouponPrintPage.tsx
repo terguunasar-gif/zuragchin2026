@@ -145,7 +145,13 @@ function formatExpiry(value: string | null): string {
   if (!value) return '';
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return '';
-  return `Хүчинтэй: ${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ulaanbaatar',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+  return `Хүчинтэй: ${parts.replaceAll('-', '.')}`;
 }
 
 function resolveTheme(theme: Theme | undefined, themeId: string | null): Theme {
