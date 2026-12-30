@@ -89,14 +89,14 @@ export default function AiVideoShowcase() {
               <button
                 type="button"
                 onClick={tryTemplate}
-                className="flex-1 bg-gradient-to-r from-fuchsia-500 to-amber-500 hover:brightness-110 text-stone-950 font-extrabold px-2 py-3 rounded-2xl text-sm sm:text-base"
+                className="min-w-0 flex-1 basis-0 bg-gradient-to-r from-fuchsia-500 to-amber-500 hover:brightness-110 text-stone-950 font-extrabold px-2 py-3 rounded-2xl text-sm sm:text-base"
               >
                 Турших
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/my-purchases#my-ai-videos')}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 bg-white/5 hover:bg-white/10 border border-emerald-400/40 text-emerald-300 font-semibold px-2 py-3 rounded-2xl text-sm sm:text-base"
+                className="min-w-0 flex-1 basis-0 inline-flex items-center justify-center gap-1.5 bg-white/5 hover:bg-white/10 border border-emerald-400/40 text-emerald-300 font-semibold px-2 py-3 rounded-2xl text-sm sm:text-base"
               >
                 <Receipt className="w-4 h-4" /> Төлсөн
               </button>
