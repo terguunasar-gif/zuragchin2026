@@ -38,10 +38,10 @@ const LIGHT_THEMES: Record<string, Theme> = {
   'ny-2027': {
     id: 'ny-2027',
     name: 'Шинэ жил 2027',
-    colors: { bg: '#fffdf8', text: '#1c1917', muted: '#57534e', accent: '#b91c1c', accent2: '#166534', gold: '#b8860b', orange: '#ea580c' },
+    colors: { bg: '#fbf6e3', text: '#1c1917', muted: '#57534e', accent: '#b42318', accent2: '#1f4d32', gold: '#c4a15a', orange: '#ea580c' },
     background_art: 'christmas',
-    headline: 'Шинэ жилийн бэлэг — 1 үнэгүй AI видео',
-    subtext: 'Камераар QR уншуулаад зурагаа оруулаарай',
+    headline: 'МЭНДЧИЛГЭЭНИЙ ВИДЕО',
+    subtext: 'Камераар QR уншуулаад зургаа оруулаарай',
     icon: '2027',
   },
   'tsagaan-sar': {
@@ -76,52 +76,29 @@ html, body { margin: 0; background: #fff; }
   box-sizing: border-box;
   width: 105mm;
   height: 74.25mm;
+  overflow: hidden;
+  position: relative;
+}
+.coupon-card.tsagaan {
   border: 0.25mm dashed #a8a29e;
   padding: 4.6mm 4.8mm 4.2mm;
   display: grid;
   grid-template-columns: 1fr 34mm;
   gap: 2.5mm;
   align-items: center;
-  overflow: hidden;
-  position: relative;
   font-family: "Segoe UI", sans-serif;
-  background-color: #fffdf8;
-  background-image:
-    radial-gradient(rgba(148, 163, 184, 0.28) 0.35px, transparent 0.55px),
-    radial-gradient(rgba(203, 213, 225, 0.45) 0.45px, transparent 0.7px);
-  background-size: 6.5mm 6.5mm, 10mm 10mm;
-  background-position: 0 0, 3mm 4mm;
+  background-color: #f7fbff;
 }
-.coupon-card::before {
-  content: "";
-  position: absolute;
-  left: 0; right: 0; top: 0;
-  height: 1.1mm;
-  background: linear-gradient(90deg, #b91c1c, #b8860b 55%, #ea580c);
-}
-.coupon-art { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.coupon-art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
 .coupon-body, .coupon-side { position: relative; z-index: 1; }
-.coupon-body { padding-bottom: 7mm; }
 .coupon-brand { display: flex; align-items: center; gap: 1.8mm; }
-.coupon-brand span { font-weight: 800; font-size: 11px; letter-spacing: -0.02em; color: #1c1917; }
-.coupon-year {
-  position: absolute;
-  right: 38.5mm;
-  top: 3.6mm;
-  font-weight: 900;
-  font-size: 16px;
-  letter-spacing: 0.06em;
-  color: #b8860b;
-  z-index: 1;
-}
-.coupon-headline { margin: 2.4mm 0 1.1mm; font-size: 12.5px; line-height: 1.22; font-weight: 800; color: #1c1917; }
+.coupon-brand span { font-weight: 800; font-size: 11px; color: #1c1917; }
+.coupon-headline { margin: 2.4mm 0 1.1mm; font-size: 12.5px; line-height: 1.22; font-weight: 800; }
 .coupon-how { margin: 0; font-size: 9px; line-height: 1.28; }
 .coupon-code { margin: 2.4mm 0 0; font-family: ui-monospace, monospace; font-size: 15px; letter-spacing: 0.14em; font-weight: 800; }
 .coupon-meta { margin: 0.5mm 0 0; font-size: 8px; }
 .coupon-qr {
-  align-self: center;
   background: #fff;
-  border: 0.2mm solid #e7e5e4;
   border-radius: 2.4mm;
   padding: 2mm;
   width: 34mm;
@@ -129,6 +106,162 @@ html, body { margin: 0; background: #fff; }
   box-sizing: border-box;
 }
 .coupon-qr img { width: 100%; height: 100%; display: block; }
+
+.coupon-card.ny {
+  border: 0.25mm dashed #cbbfae;
+  background: #fbf6e3;
+  font-family: "Segoe UI", "Noto Sans", sans-serif;
+  color: #1c1917;
+}
+.ny-frame {
+  position: absolute;
+  inset: 2.1mm;
+  border: 0.32mm solid #c4a15a;
+  pointer-events: none;
+  z-index: 1;
+}
+.ny-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0.65mm;
+  border: 0.16mm solid #d7bc78;
+}
+.ny-year {
+  position: absolute;
+  top: 3.1mm;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-family: "Playfair Display", "Noto Serif", "Times New Roman", serif;
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  color: #c4a15a;
+  z-index: 2;
+  line-height: 1;
+}
+.ny-main {
+  position: absolute;
+  left: 5.2mm;
+  right: 4.6mm;
+  top: 12.4mm;
+  bottom: 5.6mm;
+  display: grid;
+  grid-template-columns: 1fr 29.5mm;
+  gap: 2.2mm;
+  z-index: 2;
+}
+.ny-brand { display: flex; align-items: center; gap: 1.5mm; margin-top: 0.4mm; }
+.ny-brand span { font-weight: 800; font-size: 10.5px; color: #1c1917; }
+.ny-kicker {
+  margin: 1.5mm 0 0;
+  font-size: 11.2px;
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: #b42318;
+}
+.ny-title {
+  margin: 0.4mm 0 0;
+  font-size: 11.2px;
+  line-height: 1.15;
+  font-weight: 800;
+  color: #1f4d32;
+}
+.ny-ribbon {
+  position: relative;
+  display: inline-block;
+  margin-top: 1.4mm;
+  padding: 0.7mm 3.2mm 0.7mm 0;
+  border-top: 0.28mm solid #c4a15a;
+  border-bottom: 0.28mm solid #c4a15a;
+  color: #3f3a32;
+  font-size: 7.6px;
+  line-height: 1.2;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ny-ribbon::after {
+  content: "";
+  position: absolute;
+  right: -1.5mm;
+  top: 50%;
+  width: 2.2mm;
+  height: 2.2mm;
+  margin-top: -1.1mm;
+  border-top: 0.28mm solid #c4a15a;
+  border-right: 0.28mm solid #c4a15a;
+  transform: rotate(45deg);
+  background: #fbf6e3;
+}
+.ny-how { margin: 1.1mm 0 0; font-size: 7.2px; line-height: 1.25; color: #57534e; }
+.ny-code-row { display: flex; align-items: center; gap: 1.6mm; margin-top: 1.5mm; }
+.ny-ticket {
+  min-width: 30mm;
+  padding: 1.2mm 2.6mm 1.1mm;
+  border: 0.35mm solid #c4a15a;
+  border-radius: 1.6mm;
+  background:
+    radial-gradient(circle at 0 50%, #fbf6e3 1.1mm, transparent 1.2mm),
+    radial-gradient(circle at 100% 50%, #fbf6e3 1.1mm, transparent 1.2mm),
+    #fbf6e3;
+  box-shadow: inset 0 0 0 0.15mm #e4d3a4;
+}
+.ny-ticket b {
+  display: block;
+  color: #b42318;
+  font-family: ui-monospace, "DejaVu Sans Mono", monospace;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-align: center;
+}
+.ny-expiry { margin: 0.6mm 0 0; font-size: 7px; color: #44403c; text-align: center; }
+.ny-pine { position: absolute; z-index: 1; pointer-events: none; }
+.ny-pine.left { left: 2.2mm; top: 2.2mm; width: 28mm; height: auto; }
+.ny-pine.right { right: 2.2mm; top: 2.2mm; width: 26mm; height: auto; }
+.ny-tree { width: 9mm; height: auto; display: block; }
+.ny-qr-wrap::before, .ny-qr-wrap::after,
+.ny-qr::before, .ny-qr::after {
+  content: "";
+  position: absolute;
+  width: 3.2mm;
+  height: 3.2mm;
+  border: 0.28mm solid #c4a15a;
+}
+.ny-qr-wrap::before { left: -1.1mm; top: -1.1mm; border-right: 0; border-bottom: 0; }
+.ny-qr-wrap::after { right: -1.1mm; top: -1.1mm; border-left: 0; border-bottom: 0; }
+.ny-qr { position: relative; }
+.ny-qr::before { left: -1.1mm; bottom: -1.1mm; border-right: 0; border-top: 0; }
+.ny-qr::after { right: -1.1mm; bottom: -1.1mm; border-left: 0; border-top: 0; }
+.ny-site {
+  background: #fbf6e3;
+  padding: 0 2mm;
+  width: max-content;
+  margin: 0 auto;
+  left: 0;
+  right: 0;
+}
+.ny-site {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 2.7mm;
+  text-align: center;
+  font-size: 7.4px;
+  color: #6b6258;
+  z-index: 2;
+}
+.ny-qr-wrap { position: relative; align-self: center; justify-self: end; }
+.ny-qr {
+  width: 28.5mm;
+  height: 28.5mm;
+  background: #fff;
+  padding: 1.5mm;
+  box-sizing: border-box;
+  border-radius: 1.2mm;
+}
+.ny-qr img { width: 100%; height: 100%; display: block; }
 @media print {
   .coupon-toolbar { display: none; }
   body { background: #fff; }
@@ -159,48 +292,53 @@ function resolveTheme(theme: Theme | undefined, themeId: string | null): Theme {
   if (!theme) return fallback;
   const light = LIGHT_THEMES[theme.id];
   if (!light) return theme;
-  return {
-    ...theme,
-    colors: light.colors,
-    background_art: light.background_art,
-  };
+  return { ...theme, colors: light.colors, background_art: light.background_art, subtext: light.subtext };
 }
 
-function Snowflake({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
+function Pine({ x, y, flip = false }: { x: number; y: number; flip?: boolean }) {
   return (
-    <g transform={`translate(${x} ${y}) scale(${s})`} stroke="#94a3b8" strokeWidth="0.7" strokeLinecap="round" fill="none">
-      <path d="M0 -4.2 V4.2 M-3.6 -2.1 L3.6 2.1 M-3.6 2.1 L3.6 -2.1" />
-      <path d="M0 -4.2 L-1.1 -2.8 M0 -4.2 L1.1 -2.8 M0 4.2 L-1.1 2.8 M0 4.2 L1.1 2.8" />
+    <g transform={`translate(${x} ${y}) scale(${flip ? -1 : 1} 1)`} fill="none" strokeLinecap="round">
+      <path d="M0 2 C6 1, 12 4, 18 2" stroke="#2f6b45" strokeWidth="1.1" />
+      <path d="M2 3.2 L0.2 7 M5 2.6 L4 7.4 M8.2 3 L7.4 8 M11.4 3.2 L11 8.2 M14.4 2.8 L15.2 7.2" stroke="#2f6b45" strokeWidth="0.7" />
+      <path d="M3.2 4.2 L1.6 5.6 M6.4 4 L5.2 6.2 M9.6 4.2 L8.6 6.4 M12.8 3.8 L13.6 5.8" stroke="#3f7d52" strokeWidth="0.55" />
+      <circle cx="7.2" cy="6.6" r="0.7" fill="#b42318" stroke="none" />
+      <circle cx="9.1" cy="7.3" r="0.55" fill="#b42318" stroke="none" />
+      <path d="M15.6 2.2 v3.2" stroke="#c4a15a" strokeWidth="0.35" />
+      <circle cx="15.6" cy="7.1" r="1.7" fill="#d4b15e" stroke="#b0893e" strokeWidth="0.25" />
+      <path d="M14.7 5.6 h1.8" stroke="#f6f0e4" strokeWidth="0.35" />
     </g>
   );
 }
 
-function ChristmasArt() {
+function Spark({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
   return (
-    <svg className="coupon-art" viewBox="0 0 105 74" aria-hidden="true">
-      <path d="M2 8 C10 4, 16 11, 24 7 C30 4, 34 9, 40 6" fill="none" stroke="#166534" strokeWidth="1.1" strokeLinecap="round" />
-      <path d="M8 8 l-2 3 M14 7 l1.4 3.2 M21 8 l-1.6 3 M28 6.5 l1.2 3" stroke="#166534" strokeWidth="0.8" strokeLinecap="round" />
-      <path d="M44 3 v5.5" stroke="#b8860b" strokeWidth="0.5" />
-      <circle cx="44" cy="10.4" r="2" fill="#b91c1c" />
-      <path d="M42.8 8.9 h2.4" stroke="#b8860b" strokeWidth="0.6" />
-      <path d="M50.5 3 v4.6" stroke="#b8860b" strokeWidth="0.5" />
-      <circle cx="50.5" cy="9.2" r="1.6" fill="#166534" />
-      <path d="M6 66 l5 -8 5 8 z" fill="#166534" />
-      <path d="M7.2 60.5 l3.8 -6.2 3.8 6.2 z" fill="#15803d" />
-      <path d="M8.4 55.4 l2.6 -4.4 2.6 4.4 z" fill="#166534" />
-      <rect x="10.2" y="66" width="1.6" height="2.4" fill="#92400e" />
-      <circle cx="11" cy="58.2" r="0.7" fill="#b91c1c" />
-      <circle cx="12.4" cy="62.4" r="0.7" fill="#b8860b" />
-      <path d="M4.2 5.2 C2.2 3.4, 1.2 6.4, 4.2 6.6 C7.2 6.4, 6.2 3.4, 4.2 5.2 Z" fill="#b91c1c" />
-      <path d="M4.2 6.6 L2.6 9.2 M4.2 6.6 L5.8 9.2" stroke="#b91c1c" strokeWidth="0.7" strokeLinecap="round" />
-      <circle cx="4.2" cy="6.2" r="0.55" fill="#b8860b" />
-      <Snowflake x={48} y={8} s={0.7} />
-      <Snowflake x={68} y={16} s={0.55} />
-      <Snowflake x={18} y={18} s={0.5} />
-      <circle cx="42" cy="14" r="0.45" fill="#b8860b" />
-      <circle cx="54" cy="6.5" r="0.35" fill="#ea580c" />
-      <circle cx="61" cy="12" r="0.4" fill="#b91c1c" />
-    </svg>
+    <g transform={`translate(${x} ${y}) scale(${s})`} stroke="#c4a15a" strokeWidth="0.45" strokeLinecap="round">
+      <path d="M0 -2.2 V2.2 M-2.2 0 H2.2 M-1.5 -1.5 L1.5 1.5 M-1.5 1.5 L1.5 -1.5" />
+    </g>
+  );
+}
+
+function Corner({ x, y, rot = 0 }: { x: number; y: number; rot?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) rotate(${rot})`} fill="none" stroke="#c4a15a" strokeWidth="0.35">
+      <path d="M0 3.2 V0.6 H3.2" />
+      <path d="M0.7 2.4 V1.2 H2.4" />
+    </g>
+  );
+}
+
+function NewYearArt() {
+  return (
+    <>
+      <img className="ny-pine left" src="/coupon-ny-pine-left.png" alt="" />
+      <img className="ny-pine right" src="/coupon-ny-pine-right.png" alt="" />
+      <svg className="coupon-art" viewBox="0 0 105 74.25" aria-hidden="true">
+        <Spark x={34} y={7.2} s={0.7} />
+        <Spark x={71} y={7.1} s={0.7} />
+        <Corner x={3.3} y={70.9} rot={270} />
+        <Corner x={101.7} y={70.9} rot={180} />
+      </svg>
+    </>
   );
 }
 
@@ -211,10 +349,6 @@ function TsagaanArt() {
       <circle cx="92.2" cy="11" r="4.2" fill="#f7fbff" />
       <path d="M4 66 h16" stroke="#1d4ed8" strokeWidth="0.7" />
       <path d="M6 66 v-6 h4 v6 M12 66 v-8 h4 v8" fill="none" stroke="#0f766e" strokeWidth="0.7" />
-      <Snowflake x={22} y={10} s={0.6} />
-      <Snowflake x={40} y={7} s={0.45} />
-      <circle cx="30" cy="16" r="0.4" fill="#b45309" />
-      <circle cx="48" cy="12" r="0.35" fill="#1d4ed8" />
     </svg>
   );
 }
@@ -262,6 +396,7 @@ export default function AdminCouponPrintPage() {
 
   return (
     <div className="coupon-print">
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&display=swap" />
       <style>{PRINT_CSS}</style>
       <div className="coupon-toolbar">
         <button type="button" onClick={() => window.print()}>Хэвлэх</button>
@@ -272,26 +407,50 @@ export default function AdminCouponPrintPage() {
         <section className="coupon-sheet" key={pageIndex}>
           {page.map(row => {
             const theme = resolveTheme(themeById.get(row.theme_id || 'ny-2027'), row.theme_id);
+            if (theme.background_art !== 'tsagaan') {
+              return (
+                <article key={row.code} className="coupon-card ny">
+                  <NewYearArt />
+                  <div className="ny-frame" />
+                  <div className="ny-year">2027</div>
+                  <div className="ny-main">
+                    <div>
+                      <div className="ny-brand">
+                        <BrandMark className="w-5 h-5" />
+                        <span>Zuragchin.mn</span>
+                      </div>
+                      <p className="ny-kicker">МЭНДЧИЛГЭЭНИЙ ВИДЕО</p>
+                      <p className="ny-title">ҮҮСГЭХ БЭЛГИЙН КУПОН</p>
+                      <div className="ny-ribbon">Шинэ жилийн бэлэг — 1 үнэгүй AI видео</div>
+                      <p className="ny-how">Камераар QR уншуулаад зургаа оруулаарай</p>
+                      <div className="ny-code-row">
+                        <div className="ny-ticket">
+                          <b>{row.code}</b>
+                          {formatExpiry(row.expires_at) && <p className="ny-expiry">{formatExpiry(row.expires_at)}</p>}
+                        </div>
+                        <img className="ny-tree" src="/coupon-ny-tree.png" alt="" />
+                      </div>
+                    </div>
+                    <div className="ny-qr-wrap">
+                      <div className="ny-qr"><img src={row.qr} alt="" /></div>
+                    </div>
+                  </div>
+                  <div className="ny-site">zuragchin.mn</div>
+                </article>
+              );
+            }
             const colors = theme.colors;
-            const codeColor = colors.accent || '#b91c1c';
-            const gold = colors.gold || '#b8860b';
-            const orange = colors.orange || '#ea580c';
             return (
-              <article
-                key={row.code}
-                className="coupon-card"
-                style={{ backgroundColor: colors.bg || '#fffdf8', color: colors.text || '#1c1917' }}
-              >
-                {theme.background_art === 'tsagaan' ? <TsagaanArt /> : <ChristmasArt />}
-                <div className="coupon-year" style={{ color: gold }}>{theme.icon || '2027'}</div>
+              <article key={row.code} className="coupon-card tsagaan" style={{ backgroundColor: colors.bg, color: colors.text }}>
+                <TsagaanArt />
                 <div className="coupon-body">
                   <div className="coupon-brand">
                     <BrandMark className="w-6 h-6" />
-                    <span>Zuragchin<span style={{ color: orange }}>.mn</span></span>
+                    <span>Zuragchin.mn</span>
                   </div>
-                  <p className="coupon-headline">{theme.headline || row.label}</p>
+                  <p className="coupon-headline">{theme.headline}</p>
                   <p className="coupon-how" style={{ color: colors.muted }}>{theme.subtext}</p>
-                  <p className="coupon-code" style={{ color: codeColor }}>{row.code}</p>
+                  <p className="coupon-code" style={{ color: colors.accent }}>{row.code}</p>
                   {formatExpiry(row.expires_at) && <p className="coupon-meta" style={{ color: colors.muted }}>{formatExpiry(row.expires_at)}</p>}
                   <p className="coupon-meta" style={{ color: colors.muted }}>zuragchin.mn</p>
                 </div>
