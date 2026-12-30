@@ -25,6 +25,8 @@ export interface PublicVideoState {
   qrText: string;
   urls: { name: string; description?: string; link: string; logo?: string }[];
   videoUrl: string;
+  posterUrl?: string;
+  videoExpiresAt?: string;
   shareId: string;
   shareUrl: string;
   canRetry: boolean;
@@ -81,7 +83,12 @@ export function listSavedVideoOrders(): SavedVideoOrder[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as SavedVideoOrder | SavedVideoOrder[];
     const list = Array.isArray(parsed) ? parsed : [parsed];
-    return list.filter(v => v?.orderId && v?.key);
+    const seen = new Set<string>();
+    return list.filter(v => {
+      if (!v?.orderId || !v?.key || seen.has(v.orderId)) return false;
+      seen.add(v.orderId);
+      return true;
+    });
   } catch {
     return [];
   }
