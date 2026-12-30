@@ -125,6 +125,7 @@ export default function MyAiVideos() {
   return (
     <section id="my-ai-videos" className="space-y-3 scroll-mt-20">
       <h2 className="text-white font-semibold">Миний AI видеонууд</h2>
+      <p className="text-stone-500 text-xs">Зочин хэрэглэгчийн видео зөвхөн энэ төхөөрөмж дээр хадгалагдана. Өөр утас руу шилжих бол үр дүнгийн хуудасны хувийн холбоосыг хадгална уу.</p>
       {!videos.length && <p className="text-stone-500 text-sm">Одоогоор AI видео алга.</p>}
       {videos.map(video => {
         const poster = posterFor(video);

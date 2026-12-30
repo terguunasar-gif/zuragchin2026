@@ -204,12 +204,6 @@ function MyAlbumsBar() {
   const navigate = useNavigate();
   // Цомгийн хөтчөөр төлсөн ч түүхэнд ороогүй захиалгуудыг нэгтгэнэ
   const [history] = useState(() => { syncPurchaseHistoryFromGuides(); return listPurchaseHistory(); });
-  const [hasVideos, setHasVideos] = useState(false);
-  useEffect(() => {
-    import('../../lib/publicAiVideo').then(({ listSavedVideoOrders, publicAiVideoApi }) =>
-      publicAiVideoApi.mine(listSavedVideoOrders()).then(r => setHasVideos((r.videos ?? []).length > 0)).catch(() => {}),
-    );
-  }, []);
   // Кэшээс шууд, дараа нь серверээс шинэчилнэ (алдаа гарвал кэш хэвээр)
   const [undlList, setUndlList] = useState(() => cachedUndownloaded(history.map(h => h.invoiceId)));
   const undl = undlList.reduce((n, r) => n + r.count, 0);
@@ -260,15 +254,13 @@ function MyAlbumsBar() {
         >
           Цомог үүсгэх
         </button>
-        {(history.length > 0 || hasVideos) && (
-          <button
-            onClick={() => navigate('/my-purchases')}
-            title="Төлсөн захиалга — зургаа татах"
-            className="flex items-center gap-1.5 bg-white/5 hover:bg-white/10 border border-emerald-400/40 text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-xl flex-shrink-0"
-          >
-            <Receipt className="w-4 h-4" /> Төлсөн
-          </button>
-        )}
+        <button
+          onClick={() => navigate('/my-purchases')}
+          title="Төлсөн захиалга — зургаа татах"
+          className="flex items-center gap-1.5 bg-white/5 hover:bg-white/10 border border-emerald-400/40 text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-xl flex-shrink-0"
+        >
+          <Receipt className="w-4 h-4" /> Төлсөн
+        </button>
         {undl > 0 && (
           <button
             // Нэг захиалга бол шууд баримт (татах хэсэг), олон бол төлсөн жагсаалт

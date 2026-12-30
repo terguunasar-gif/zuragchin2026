@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Camera, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Share2, Ticket, Images } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Camera, CheckCircle2, Download, ImagePlus, Loader2, Receipt, RefreshCw, Share2, Ticket, Images } from 'lucide-react';
 import AiVideoReturnBanner from '../components/AiVideoReturnBanner';
 import BrandMark from '../components/BrandMark';
 import CouponScanner from '../components/CouponScanner';
@@ -38,6 +38,9 @@ export default function PublicAiVideoPage() {
   const [couponOpen, setCouponOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [albumOpen, setAlbumOpen] = useState(false);
+  const [saveEmail, setSaveEmail] = useState('');
+  const [savePhone, setSavePhone] = useState('');
+  const [saveMsg, setSaveMsg] = useState('');
 
   const stopPoll = () => { if (poll.current) { clearInterval(poll.current); poll.current = null; } };
   useEffect(() => () => stopPoll(), []);
@@ -202,6 +205,9 @@ export default function PublicAiVideoPage() {
       <header className="border-b border-white/10 px-4 py-3 flex items-center gap-3">
         <Link to="/" className="text-stone-400 hover:text-white" aria-label="Нүүр"><ArrowLeft className="w-5 h-5" /></Link>
         <BrandMark />
+        <Link to="/my-purchases#my-ai-videos" className="ml-auto inline-flex items-center gap-1.5 border border-emerald-400/40 text-emerald-300 font-semibold text-sm px-3 py-1.5 rounded-xl">
+          <Receipt className="w-4 h-4" /> Төлсөн
+        </Link>
       </header>
       <AiVideoReturnBanner />
       <main className="max-w-md mx-auto px-4 py-6 pb-24">
@@ -317,6 +323,28 @@ export default function PublicAiVideoPage() {
             )}
             {saved && <p className="text-stone-400 text-xs text-center">{saved}</p>}
             {toast && <p className="text-amber-200 text-xs text-center">{toast}</p>}
+            <Link to="/my-purchases#my-ai-videos" className="w-full flex items-center justify-center gap-2 border border-emerald-400/40 text-emerald-300 font-semibold rounded-2xl py-3">
+              <Receipt className="w-5 h-5" /> Төлсөн / Миний видео
+            </Link>
+            <p className="text-stone-500 text-xs">Зочин хэрэглэгчийн видео зөвхөн энэ төхөөрөмж дээр хадгалагдана.</p>
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-2">
+              <p className="text-sm font-semibold">Хувийн холбоос</p>
+              <p className="text-stone-500 text-xs">Өөр утас руу шилжих бол энэ холбоосыг хадгалж авна уу. Хуваалцах холбоос /v/{order.shareId} ажилласаар байна.</p>
+              <button type="button" onClick={() => {
+                const link = `${window.location.origin}/my-purchases?order=${encodeURIComponent(order.orderId)}&key=${encodeURIComponent(order.key)}`;
+                void navigator.clipboard?.writeText(link).catch(() => {});
+                setSaveMsg('Хувийн холбоосыг хууллаа. Bookmark хийж хадгална уу.');
+              }} className="w-full bg-white/10 rounded-xl py-2 text-sm">Хувийн холбоос хуулах</button>
+              <p className="text-sm font-semibold pt-1">Утас эсвэл имэйлээр хадгалах</p>
+              <input value={saveEmail} onChange={e => setSaveEmail(e.target.value)} type="email" placeholder="Имэйл" className="w-full bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm" />
+              <input value={savePhone} onChange={e => setSavePhone(e.target.value)} inputMode="tel" placeholder="Утасны дугаар" className="w-full bg-stone-900 border border-white/10 rounded-xl px-3 py-2 text-sm" />
+              <button type="button" onClick={() => {
+                void publicAiVideoApi.saveContact(order.orderId, order.key, saveEmail, savePhone)
+                  .then(() => setSaveMsg('Хадгаллаа. Дараа нь имэйлээрээ код авч видеог сэргээнэ.'))
+                  .catch(err => setSaveMsg(err instanceof Error ? err.message : 'Хадгалж чадсангүй'));
+              }} className="w-full bg-white/10 rounded-xl py-2 text-sm">Хадгалах</button>
+              {saveMsg && <p className="text-stone-400 text-xs">{saveMsg}</p>}
+            </div>
           </div>
         )}
 

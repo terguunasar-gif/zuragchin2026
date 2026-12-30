@@ -100,6 +100,9 @@ export async function routePublic(req: Request, path: string): Promise<Response>
     if (req.method === "POST" && path === "/public/coupon-check") return json(await checkCoupon(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/status") return json(await status(req, await readJson(req)));
     if (req.method === "POST" && path === "/public/my-videos") return json(await myVideos(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/save-contact") return json(await saveContact(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/recover-request") return json(await recoverRequest(req, await readJson(req)));
+    if (req.method === "POST" && path === "/public/recover-videos") return json(await recoverVideos(req));
     if (req.method === "POST" && path === "/public/cleanup-videos") return json(await cleanupVideos());
     if (req.method === "POST" && path === "/public/advance-jobs") return json(await advanceJobs());
     if (req.method === "POST" && path === "/public/retry") return json(await retry(req, await readJson(req)));
@@ -742,6 +745,55 @@ async function myVideos(req: Request, body: Record<string, unknown>) {
   }
   videos.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return { videos };
+}
+
+function normalizeEmail(raw: string): string {
+  return raw.trim().toLowerCase().slice(0, 120);
+}
+
+function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (/^\d{8}$/.test(digits)) return digits;
+  if (/^976\d{8}$/.test(digits)) return digits.slice(3);
+  return "";
+}
+
+async function saveContact(req: Request, body: Record<string, unknown>) {
+  const order = await loadAuthorized(str(body.orderId), str(body.key), req);
+  const email = normalizeEmail(str(body.email));
+  const phone = normalizePhone(str(body.phone));
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Имэйл хаягаа зөв оруулна уу");
+  if (str(body.phone) && !phone) throw new HttpError(400, "8 оронтой утасны дугаараа оруулна уу");
+  if (!email && !phone) throw new HttpError(400, "Имэйл эсвэл утасны дугаараа оруулна уу");
+  const patch: Record<string, string> = { updated_at: now() };
+  if (email) patch.guest_email = email;
+  if (phone) patch.guest_phone = phone;
+  await db.from("public_ai_video_orders").update(patch).eq("id", order.id);
+  return { ok: true };
+}
+
+async function recoverRequest(_req: Request, body: Record<string, unknown>) {
+  const email = normalizeEmail(str(body.email));
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Имэйл хаягаа зөв оруулна уу");
+  const { data } = await db.from("public_ai_video_orders").select("id").eq("guest_email", email).limit(1);
+  // Same reply whether or not a video is saved for this email.
+  if (!data?.length) return { ok: true };
+  const auth = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { error } = await auth.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+  if (error) throw new HttpError(502, "Имэйл илгээж чадсангүй. Дахин оролдоно уу.");
+  return { ok: true };
+}
+
+async function recoverVideos(req: Request) {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!jwt || jwt === ANON_KEY) throw new HttpError(401, "Имэйлээ баталгаажуулна уу");
+  const { data: authData, error } = await db.auth.getUser(jwt);
+  const email = normalizeEmail(authData.user?.email ?? "");
+  const confirmed = authData.user?.email_confirmed_at || authData.user?.confirmed_at;
+  if (error || !email || !confirmed) throw new HttpError(401, "Имэйлээ баталгаажуулна уу");
+  const since = new Date(Date.now() - KEEP_MS).toISOString();
+  const { data } = await db.from("public_ai_video_orders").select("id, access_key").eq("guest_email", email).gte("created_at", since).limit(20);
+  return { orders: (data ?? []).map((row: { id: string; access_key: string }) => ({ orderId: row.id, key: row.access_key })) };
 }
 
 async function cleanupVideos() {

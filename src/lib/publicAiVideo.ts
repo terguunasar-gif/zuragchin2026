@@ -75,6 +75,24 @@ export const publicAiVideoApi = {
     method: 'POST',
     body: JSON.stringify({ orders }),
   }),
+  saveContact: (orderId: string, key: string, email: string, phone: string) => call<{ ok: boolean }>('/public/save-contact', {
+    method: 'POST',
+    body: JSON.stringify({ orderId, key, email, phone }),
+  }),
+  recoverRequest: (email: string) => call<{ ok: boolean }>('/public/recover-request', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  }),
+  recoverVideos: async (accessToken: string) => {
+    const res = await fetch(`${FN_URL}/public/recover-videos`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, apikey: ANON_KEY, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.error) throw new Error(data?.error || `Алдаа (${res.status})`);
+    return data as { orders: SavedVideoOrder[] };
+  },
 };
 
 export function listSavedVideoOrders(): SavedVideoOrder[] {

@@ -6,6 +6,8 @@ import { catalogOrderIdFromAlbum, isCatalogAlbum } from '../lib/aiCatalog';
 import { cachedUndownloaded, undownloadedByInvoice } from '../lib/receiptDownloads';
 import RecoverPurchases from '../components/RecoverPurchases';
 import MyAiVideos from '../components/MyAiVideos';
+import GuestVideoRecovery from '../components/GuestVideoRecovery';
+import { rememberPublicVideo } from '../lib/publicAiVideo';
 
 const QPAY_FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/qpay`;
 import { useI18n } from '../lib/i18n';
@@ -18,6 +20,16 @@ export default function MyPurchasesPage() {
   const navigate = useNavigate();
   const { t } = useI18n();
   const [items, setItems] = useState<PurchaseHistoryEntry[]>(() => { syncPurchaseHistoryFromGuides(); return listPurchaseHistory(); });
+  const [videoEpoch, setVideoEpoch] = useState(0);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const orderId = params.get('order') || '';
+    const key = params.get('key') || '';
+    if (orderId && key) {
+      rememberPublicVideo(orderId, key);
+      setVideoEpoch(n => n + 1);
+    }
+  }, []);
   // Захиалга бүрийн татаагүй зургийн тоо (кэшээс шууд, серверээс шинэчилнэ)
   const [undl, setUndl] = useState<Record<string, number>>(() =>
     Object.fromEntries(cachedUndownloaded(items.map(i => i.invoiceId)).map(r => [r.invoice, r.count])));
@@ -70,7 +82,8 @@ export default function MyPurchasesPage() {
       </header>
 
       <main className="max-w-2xl mx-auto px-6 py-8 space-y-4">
-        <MyAiVideos />
+        <MyAiVideos key={videoEpoch} />
+        <GuestVideoRecovery onRecovered={() => setVideoEpoch(n => n + 1)} />
         {checking && (
           <div className="flex items-center gap-2 text-stone-400 text-sm bg-white/5 border border-white/10 rounded-xl px-4 py-3">
             <Loader2 className="w-4 h-4 animate-spin text-amber-400" /> {t('Төлбөрийг шалгаж байна…')}
