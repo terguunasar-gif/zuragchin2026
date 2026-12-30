@@ -204,6 +204,12 @@ function MyAlbumsBar() {
   const navigate = useNavigate();
   // Цомгийн хөтчөөр төлсөн ч түүхэнд ороогүй захиалгуудыг нэгтгэнэ
   const [history] = useState(() => { syncPurchaseHistoryFromGuides(); return listPurchaseHistory(); });
+  const [hasVideos, setHasVideos] = useState(false);
+  useEffect(() => {
+    import('../../lib/publicAiVideo').then(({ listSavedVideoOrders, publicAiVideoApi }) =>
+      publicAiVideoApi.mine(listSavedVideoOrders()).then(r => setHasVideos((r.videos ?? []).length > 0)).catch(() => {}),
+    );
+  }, []);
   // Кэшээс шууд, дараа нь серверээс шинэчилнэ (алдаа гарвал кэш хэвээр)
   const [undlList, setUndlList] = useState(() => cachedUndownloaded(history.map(h => h.invoiceId)));
   const undl = undlList.reduce((n, r) => n + r.count, 0);
@@ -254,7 +260,7 @@ function MyAlbumsBar() {
         >
           Цомог үүсгэх
         </button>
-        {history.length > 0 && (
+        {(history.length > 0 || hasVideos) && (
           <button
             onClick={() => navigate('/my-purchases')}
             title="Төлсөн захиалга — зургаа татах"

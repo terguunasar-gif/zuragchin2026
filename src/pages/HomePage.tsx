@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase';
 import HomeAlbumsSection from '../components/HomeAlbumsSection';
 import AiBoothShowcase from '../components/AiBoothShowcase';
 import AiVideoShowcase from '../components/AiVideoShowcase';
+import AiVideoReturnBanner from '../components/AiVideoReturnBanner';
 import HomeHeader from '../components/home/HomeHeader';
 import ResumeAlbumCard from '../components/home/ResumeAlbumCard';
 import HomeStudiosSections from '../components/home/HomeStudiosSections';
@@ -127,6 +128,7 @@ export default function HomePage() {
   return (
     <div className="min-h-screen bg-stone-950 text-white">
       <HomeHeader />
+      <AiVideoReturnBanner />
       <ResumeAlbumCard />
 
       <section className="px-4 sm:px-6 pt-8 pb-4 sm:pt-14 sm:pb-8">

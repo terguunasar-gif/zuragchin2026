@@ -3,6 +3,7 @@ import { supabase } from './supabase';
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/album-video`;
 const ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 const STORE = 'zuragchin.publicAiVideo';
+const LIST = 'zuragchin.publicAiVideoOrders';
 
 export interface PublicVideoOffer {
   enabled: boolean;
@@ -29,6 +30,13 @@ export interface PublicVideoState {
   canRetry: boolean;
   error: string;
   overlays: boolean;
+  createdAt?: string;
+  keepUntil?: string;
+}
+
+export interface SavedVideoOrder {
+  orderId: string;
+  key: string;
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -61,25 +69,51 @@ export const publicAiVideoApi = {
     method: 'POST',
     body: JSON.stringify({ orderId, key }),
   }),
+  mine: (orders: SavedVideoOrder[]) => call<{ videos: PublicVideoState[] }>('/public/my-videos', {
+    method: 'POST',
+    body: JSON.stringify({ orders }),
+  }),
 };
 
+export function listSavedVideoOrders(): SavedVideoOrder[] {
+  try {
+    const raw = localStorage.getItem(LIST) || sessionStorage.getItem(STORE);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as SavedVideoOrder | SavedVideoOrder[];
+    const list = Array.isArray(parsed) ? parsed : [parsed];
+    return list.filter(v => v?.orderId && v?.key);
+  } catch {
+    return [];
+  }
+}
+
 export function rememberPublicVideo(orderId: string, key: string) {
-  try { sessionStorage.setItem(STORE, JSON.stringify({ orderId, key })); } catch { /* ignore */ }
+  try {
+    const next = [{ orderId, key }, ...listSavedVideoOrders().filter(v => v.orderId !== orderId)].slice(0, 20);
+    localStorage.setItem(LIST, JSON.stringify(next));
+    localStorage.setItem(STORE, JSON.stringify({ orderId, key }));
+    sessionStorage.setItem(STORE, JSON.stringify({ orderId, key }));
+  } catch { /* ignore */ }
 }
 
 export function recallPublicVideo(): { orderId: string; key: string } | null {
   try {
-    const raw = sessionStorage.getItem(STORE);
-    if (!raw) return null;
-    const v = JSON.parse(raw) as { orderId?: string; key?: string };
-    return v.orderId && v.key ? { orderId: v.orderId, key: v.key } : null;
+    const raw = localStorage.getItem(STORE) || sessionStorage.getItem(STORE);
+    if (raw) {
+      const v = JSON.parse(raw) as { orderId?: string; key?: string };
+      if (v.orderId && v.key) return { orderId: v.orderId, key: v.key };
+    }
+    return listSavedVideoOrders()[0] ?? null;
   } catch {
     return null;
   }
 }
 
 export function forgetPublicVideo() {
-  try { sessionStorage.removeItem(STORE); } catch { /* ignore */ }
+  try {
+    localStorage.removeItem(STORE);
+    sessionStorage.removeItem(STORE);
+  } catch { /* ignore */ }
 }
 
 /** Зургийг 1280px хүртэл жижигрүүлж JPEG data URL болгоно. */
