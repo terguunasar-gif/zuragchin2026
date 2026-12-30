@@ -86,10 +86,10 @@ function page(code, status) {
   <style>
     body { margin: 0; background: #f4ead2; color: #1c1917; font-family: system-ui, sans-serif; }
     main { max-width: 430px; margin: 16px auto; padding: 18px 16px 28px; background: #fbf6e3; border: 3px solid #c6a15b; border-radius: 28px; box-shadow: inset 0 0 0 2px #e4c98a; position: relative; overflow: hidden; }
-    .pine { position: absolute; width: 120px; top: 8px; pointer-events: none; }
-    .pine.left { left: 4px; }
-    .pine.right { right: 4px; }
-    .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; }
+    .pine { position: absolute; width: 92px; top: 10px; pointer-events: none; }
+    .pine.left { left: 8px; }
+    .pine.right { right: 8px; }
+    .brand { display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 800; margin-top: 78px; position: relative; z-index: 1; }
     .brand img { width: 36px; height: 36px; border-radius: 10px; }
     video { width: 100%; aspect-ratio: 9/16; object-fit: cover; border-radius: 24px; background: #111; margin-top: 14px; }
     h1 { font-size: 26px; line-height: 1.2; margin: 16px 0 10px; }
