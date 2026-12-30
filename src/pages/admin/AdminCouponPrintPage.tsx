@@ -45,28 +45,36 @@ html, body { margin: 0; background: #fff; }
   width: 105mm;
   height: 74.25mm;
   border: 0.25mm dashed rgba(255,255,255,0.45);
-  padding: 4.2mm 4.5mm;
+  padding: 5mm 5mm;
   display: grid;
-  grid-template-columns: 1fr 32mm;
-  gap: 3mm;
+  grid-template-columns: 1fr 36mm;
+  gap: 3.5mm;
+  align-items: center;
   overflow: hidden;
   position: relative;
   font-family: "Segoe UI", sans-serif;
 }
+.coupon-card::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 1.6mm;
+  background: linear-gradient(90deg, #fb7185, #f59e0b);
+}
 .coupon-brand { display: flex; align-items: center; gap: 2mm; }
 .coupon-brand span { font-weight: 800; font-size: 11px; letter-spacing: -0.02em; }
-.coupon-year { position: absolute; right: 38mm; top: 3.5mm; font-weight: 900; font-size: 16px; letter-spacing: 0.04em; }
-.coupon-headline { margin: 2.2mm 0 1mm; font-size: 11.5px; line-height: 1.2; font-weight: 800; }
-.coupon-how { margin: 0; font-size: 8.5px; line-height: 1.25; }
-.coupon-code { margin: 2mm 0 0; font-family: ui-monospace, monospace; font-size: 13px; letter-spacing: 0.14em; font-weight: 800; }
+.coupon-year { position: absolute; right: 44mm; top: 5mm; font-weight: 900; font-size: 18px; letter-spacing: 0.04em; }
+.coupon-headline { margin: 3mm 0 1.4mm; font-size: 13px; line-height: 1.25; font-weight: 800; }
+.coupon-how { margin: 0; font-size: 9.5px; line-height: 1.3; }
+.coupon-code { margin: 3mm 0 0; font-family: ui-monospace, monospace; font-size: 15px; letter-spacing: 0.16em; font-weight: 800; }
 .coupon-meta { margin: 0.6mm 0 0; font-size: 8px; }
 .coupon-qr {
   align-self: center;
   background: #fff;
   border-radius: 3mm;
   padding: 1.6mm;
-  width: 32mm;
-  height: 32mm;
+  width: 36mm;
+  height: 36mm;
   box-sizing: border-box;
 }
 .coupon-qr img { width: 100%; height: 100%; display: block; }
