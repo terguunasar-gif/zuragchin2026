@@ -220,7 +220,7 @@ export async function startVeo(o: VeoStartOptions): Promise<string> {
 }
 
 export type VeoPoll =
-  | { done: false }
+  | { done: false; settling?: boolean }
   | { done: true; videoUri: string }
   | { done: true; error: string };
 
@@ -340,7 +340,7 @@ async function pollFal(responseUrl: string): Promise<VeoPoll> {
   }
   if (!res.ok) {
     console.log("fal result", res.status, text.slice(0, 180));
-    if (falTransient(res.status) || res.status === 400 || res.status === 404) return { done: false };
+    if (falTransient(res.status) || res.status === 400 || res.status === 404) return { done: false, settling: true };
     return { done: true, error: `fal result ${res.status}: ${text.slice(0, 500)}` };
   }
   const data = JSON.parse(text);

@@ -604,8 +604,13 @@ async function advance(order: Order): Promise<Order> {
     return order;
   }
   // fal keeps a large video result for about 6 minutes. Retry generation before that window closes.
-  if (!poll.done && Date.now() - new Date(order.updated_at).getTime() > 4 * 60 * 1000) {
+  // If fal already says COMPLETED but the result fetch is still 504, keep polling that same job.
+  const age = Date.now() - new Date(order.updated_at).getTime();
+  if (!poll.done && !poll.settling && age > 4 * 60 * 1000) {
     return await failOrRetry(order, "fal generation timed out");
+  }
+  if (!poll.done && poll.settling && age > 8 * 60 * 1000) {
+    return await failOrRetry(order, "fal result timed out");
   }
   if (!poll.done) return order;
   if ("error" in poll) return await failOrRetry(order, poll.error);
