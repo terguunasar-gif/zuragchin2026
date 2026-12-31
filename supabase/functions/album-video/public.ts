@@ -609,7 +609,7 @@ async function advance(order: Order): Promise<Order> {
   if (!poll.done && !poll.settling && age > 4 * 60 * 1000) {
     return await failOrRetry(order, "fal generation timed out");
   }
-  if (!poll.done && poll.settling && age > 8 * 60 * 1000) {
+  if (!poll.done && poll.settling && age > 20 * 60 * 1000) {
     return await failOrRetry(order, "fal result timed out");
   }
   if (!poll.done) return order;
