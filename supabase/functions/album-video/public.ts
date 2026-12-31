@@ -609,9 +609,7 @@ async function advance(order: Order): Promise<Order> {
   if (!poll.done && !poll.settling && age > 4 * 60 * 1000) {
     return await failOrRetry(order, "fal generation timed out");
   }
-  if (!poll.done && poll.settling && age > 20 * 60 * 1000) {
-    return await failOrRetry(order, "fal result timed out");
-  }
+  // A COMPLETED fal job can keep returning 504 on the result fetch. Keep the job id and poll again.
   if (!poll.done) return order;
   if ("error" in poll) return await failOrRetry(order, poll.error);
   return await finishVideo(order, poll.videoUri);
