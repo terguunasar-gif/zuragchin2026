@@ -564,11 +564,28 @@ async function beginVideo(order: Order): Promise<Order> {
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("public video start failed:", msg);
+    if (isBalanceExhausted(msg)) return await pauseForBalance(order, msg);
     const failed = attempts % AUTO_ATTEMPTS === 0 || attempts >= MAX_ATTEMPTS;
     const patch = { status: failed ? "failed" : "paid", video_op: "", attempts, error: msg.slice(0, 1000), updated_at: now() };
     await db.from("public_ai_video_orders").update(patch).eq("id", order.id);
     return { ...order, ...patch };
   }
+}
+
+function isBalanceExhausted(message: string) {
+  return /exhausted balance/i.test(message);
+}
+
+async function pauseForBalance(order: Order, message: string): Promise<Order> {
+  // Billing lock is temporary. Keep the paid order retryable and do not spend an attempt.
+  const patch = {
+    status: "paid",
+    video_op: "",
+    error: message.slice(0, 1000),
+    updated_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+  };
+  await db.from("public_ai_video_orders").update(patch).eq("id", order.id);
+  return { ...order, ...patch };
 }
 
 async function advance(order: Order): Promise<Order> {
@@ -675,6 +692,7 @@ function schedule(job: Promise<unknown>) {
 }
 
 async function failOrRetry(order: Order, message: string): Promise<Order> {
+  if (isBalanceExhausted(message)) return await pauseForBalance(order, message);
   const attempts = order.attempts ?? 0;
   // First start plus up to 2 automatic retries. Payment and coupon stay bound.
   const retry = attempts < AUTO_ATTEMPTS && attempts < MAX_ATTEMPTS;
@@ -691,6 +709,17 @@ async function failOrRetry(order: Order, message: string): Promise<Order> {
 }
 
 async function advanceJobs() {
+  const { data: blocked } = await db.from("public_ai_video_orders")
+    .select("id")
+    .eq("status", "failed")
+    .ilike("error", "%Exhausted balance%")
+    .limit(6);
+  for (const row of blocked ?? []) {
+    await db.from("public_ai_video_orders")
+      .update({ status: "paid", video_op: "", updated_at: new Date(Date.now() - 60000).toISOString() })
+      .eq("id", row.id)
+      .eq("status", "failed");
+  }
   const { data } = await db.from("public_ai_video_orders")
     .select("*")
     .in("status", ["paid", "processing"])
@@ -708,7 +737,7 @@ async function advanceJobs() {
       await advance(order);
     }
   }
-  return { checked: rows.length, started, advanced };
+  return { checked: rows.length, started, advanced, requeued: blocked?.length ?? 0 };
 }
 
 async function claimStart(order: Order): Promise<boolean> {

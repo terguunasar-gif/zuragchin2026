@@ -319,6 +319,9 @@ async function pollFal(responseUrl: string): Promise<VeoPoll> {
   // Queue/status 5xx is fal being briefly unavailable. Keep polling; do not fail the paid order.
   if (!st.ok) {
     if (falTransient(st.status)) return { done: false };
+    if (st.status === 403 && /exhausted balance/i.test(stText)) {
+      return { done: true, error: `fal status 403: ${stText.slice(0, 300)}` };
+    }
     throw new VeoError(`fal status ${st.status}: ${stText.slice(0, 300)}`, st.status);
   }
   const status = JSON.parse(stText);
