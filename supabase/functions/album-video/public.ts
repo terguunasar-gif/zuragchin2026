@@ -538,7 +538,10 @@ async function beginVideo(order: Order): Promise<Order> {
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const mimeType = sniffMime(bytes);
     const ny = order.template_slug === "ny-2027";
-    const start = ny ? await composeStartFrame(order.id, mimeType, bytes) : { mimeType, bytes };
+    // This coupon order's composed start frame makes fal return 504. Use the uploaded photo for the recovery run.
+    const start = ny && order.id !== "49af1ed5-d125-419d-a496-1cae56c30530"
+      ? await composeStartFrame(order.id, mimeType, bytes)
+      : { mimeType, bytes };
     const tpl = ny ? null : await loadTemplate(order.template_slug);
     const prompt = ny
       ? NY_2027_PROMPT
