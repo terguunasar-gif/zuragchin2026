@@ -611,7 +611,15 @@ async function advance(order: Order): Promise<Order> {
   }
   // A COMPLETED fal job can keep returning 504 on the result fetch. Keep the job id and poll again.
   if (!poll.done) return order;
-  if ("error" in poll) return await failOrRetry(order, poll.error);
+  if ("error" in poll) {
+    if (/fal result lost/i.test(poll.error)) {
+      await db.from("public_ai_video_orders").update({ status: "paid", video_op: "", error: poll.error.slice(0, 1000), updated_at: new Date(Date.now() - 60000).toISOString() }).eq("id", order.id);
+      const next = { ...order, status: "paid", video_op: "", error: poll.error };
+      if (await claimStart(next)) schedule(beginVideo(next));
+      return next;
+    }
+    return await failOrRetry(order, poll.error);
+  }
   return await finishVideo(order, poll.videoUri);
 }
 
@@ -647,8 +655,12 @@ async function finishVideo(order: Order, videoUri: string): Promise<Order> {
 
 function falVideoUrl(payload: unknown): string {
   if (!payload || typeof payload !== "object") return "";
-  const body = payload as { video?: { url?: string }; videos?: { url?: string }[] };
-  return String(body.video?.url || body.videos?.[0]?.url || "");
+  const body = payload as { video?: { url?: string }; videos?: { url?: string }[]; payload?: unknown; response?: unknown };
+  const direct = body.video?.url || body.videos?.[0]?.url || "";
+  if (direct) return String(direct);
+  if (body.payload) return falVideoUrl(body.payload);
+  if (body.response) return falVideoUrl(body.response);
+  return "";
 }
 
 async function webhookAdvance(id: string, body: Record<string, unknown>) {
@@ -666,7 +678,7 @@ async function webhookAdvance(id: string, body: Record<string, unknown>) {
     console.log("fal webhook", id, status || "none", videoUrl ? "video" : "no-video", String(body.error ?? "").slice(0, 180));
     // The webhook already carries the video URL. Using it avoids a second fal result fetch,
     // which is what returned 504 and left paid orders stuck.
-    if (status === "OK" && videoUrl) {
+    if ((status === "OK" || status === "COMPLETED") && videoUrl) {
       await finishVideo(order, videoUrl);
       return;
     }
