@@ -325,26 +325,48 @@ async function pollFal(responseUrl: string): Promise<VeoPoll> {
     throw new VeoError(`fal status ${st.status}: ${stText.slice(0, 300)}`, st.status);
   }
   const status = JSON.parse(stText);
-  console.log("fal poll", status?.status ?? "none", status?.error ? String(status.error).slice(0, 180) : "");
+  console.log("fal poll", status?.status ?? "none", status?.error ? String(status.error).slice(0, 180) : "", stText.slice(0, 400));
   if (status?.status !== "COMPLETED") return { done: false };
   if (status?.error) return { done: true, error: `fal: ${String(status.error).slice(0, 500)}` };
+  const statusUrl = falResultUrl(status);
+  if (statusUrl) return { done: true, videoUri: statusUrl };
 
-  let res = await fetch(responseUrl, { headers: auth });
-  let text = await res.text();
-  // COMPLETED can still return 504 downstream_service_unavailable while the result is settling.
-  // Retry the result fetch a few times before leaving the job for the next poll.
-  for (let i = 0; i < 3 && !res.ok && (falTransient(res.status) || res.status === 400 || res.status === 404); i++) {
-    await new Promise((r) => setTimeout(r, 700));
-    res = await fetch(responseUrl, { headers: auth });
-    text = await res.text();
+  const urls = [responseUrl, `${responseUrl.replace(/\/+$/, "")}/response`];
+  let lastStatus = 0;
+  let lastText = "";
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 800 * 2 ** (attempt - 1)));
+    for (const url of urls) {
+      const res = await fetch(url, { headers: auth });
+      const text = await res.text();
+      console.log("fal result", res.status, url.endsWith("/response") ? "response" : "request", text.includes("\"video\"") ? "has-video" : "no-video", text.length);
+      if (url === responseUrl) {
+        lastStatus = res.status;
+        lastText = text;
+      }
+      if (!res.ok) continue;
+      try {
+        const videoUrl = falResultUrl(JSON.parse(text));
+        if (videoUrl) return { done: true, videoUri: videoUrl };
+      } catch {
+        // Keep trying the other result URL.
+      }
+    }
+    if (lastStatus && !falTransient(lastStatus) && lastStatus !== 400 && lastStatus !== 404) break;
   }
-  if (!res.ok) {
-    console.log("fal result", res.status, text.slice(0, 180));
-    if (falTransient(res.status) || res.status === 400 || res.status === 404) return { done: false, settling: true };
-    return { done: true, error: `fal result ${res.status}: ${text.slice(0, 500)}` };
+  if (lastStatus === 404) {
+    return { done: true, error: `fal result lost ${lastStatus}: ${lastText.slice(0, 300)}` };
   }
-  const data = JSON.parse(text);
-  const url = data?.video?.url ?? data?.videos?.[0]?.url ?? "";
-  if (!url) return { done: true, error: `fal: no video (${text.slice(0, 300)})` };
-  return { done: true, videoUri: String(url) };
+  if (falTransient(lastStatus) || lastStatus === 400) return { done: false, settling: true };
+  return { done: true, error: `fal result ${lastStatus}: ${lastText.slice(0, 500)}` };
+}
+
+function falResultUrl(data: unknown): string {
+  if (!data || typeof data !== "object") return "";
+  const body = data as { video?: { url?: string }; videos?: { url?: string }[]; payload?: unknown; response?: unknown };
+  const direct = body.video?.url || body.videos?.[0]?.url || "";
+  if (direct) return String(direct);
+  if (body.payload) return falResultUrl(body.payload);
+  if (body.response) return falResultUrl(body.response);
+  return "";
 }
